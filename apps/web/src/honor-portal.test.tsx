@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PublicHonor, PublicHonorApplication } from './publicApi';
 
@@ -113,7 +114,7 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
 
   it('xem danh hieu mo, dien thong tin tieu chi, nen anh <= 500KB, nop ho so va nhan accessCode 1 lan', async () => {
     const user = userEvent.setup();
-    render(<HonorPublicPortal />);
+    render(<MemoryRouter><HonorPublicPortal /></MemoryRouter>);
 
     expect(await screen.findByText('Sinh viên 5 Tốt')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Đăng ký Sinh viên 5 Tốt' }));
@@ -211,7 +212,7 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
       },
     ];
 
-    render(<HonorPublicPortal />);
+    render(<MemoryRouter><HonorPublicPortal /></MemoryRouter>);
     await user.click(screen.getByRole('tab', { name: /Tra cứu/ }));
 
     await user.type(screen.getByLabelText('Mã số sinh viên (MSSV)'), '24211TM1152');
