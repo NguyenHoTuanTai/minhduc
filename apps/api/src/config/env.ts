@@ -1,5 +1,6 @@
 // Doc + kiem tra bien moi truong luc khoi dong - dac ta 8.5
 // [BM] thieu hoac yeu thi ung dung KHONG chay, khong dung gia tri mac dinh cho bi mat.
+import { resolve } from 'path';
 
 export interface AppEnv {
   nodeEnv: string;
@@ -23,6 +24,8 @@ export interface AppEnv {
   flagWorkerEnabled: boolean;
   // thu muc chua cum3logo.png de thay logo di kem trong PDF; rong = dung logo dong goi san (assets/brand)
   brandDir: string;
+  // thu muc luu anh minh chung tuyen duong (khong luu trong DB)
+  honorUploadDir: string;
 }
 
 const WEAK = /^(change|secret|password|test|example|default|12345|qwerty)/i;
@@ -101,5 +104,6 @@ export function loadEnv(src: NodeJS.ProcessEnv = process.env): AppEnv {
     flagWorkerEnabled: src.FLAG_WORKER_ENABLED !== 'false',
     publicBaseUrl: parseBaseUrl(src, nodeEnv),
     brandDir: (src.BRAND_DIR || '').trim(),
+    honorUploadDir: resolve((src.HONOR_UPLOAD_DIR || '').trim() || 'uploads/honors'),
   };
 }

@@ -1,4 +1,7 @@
 // Bien moi truong cho test - chay truoc moi file test. Dung DB rieng tdc_qr_test.
+import { tmpdir } from 'os';
+import { join } from 'path';
+
 process.env.NODE_ENV = 'test';
 process.env.DB_HOST = process.env.TEST_DB_HOST || '127.0.0.1';
 process.env.DB_PORT = process.env.TEST_DB_PORT || '3306';
@@ -16,3 +19,4 @@ process.env.PUBLIC_DEVICE_RATE_LIMIT_PER_MIN = '1000';
 process.env.PUBLIC_EDIT_RATE_LIMIT_PER_HOUR = '1000';
 process.env.PUBLIC_NO_COOKIE_RATE_LIMIT_PER_MIN = '100000';
 process.env.PUBLIC_IP_RATE_LIMIT_PER_MIN = '1000000';
+process.env.HONOR_UPLOAD_DIR = join(tmpdir(), `tdc-honors-test-${process.pid}`);
