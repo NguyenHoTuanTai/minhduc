@@ -6,10 +6,10 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    port: Number(process.env.VITE_PORT) || 5173,
     strictPort: true,
     // mo bang dien thoai qua tunnel https (GPS chi chay tren https); chi ap dung cho dev server
     allowedHosts: ['.trycloudflare.com', '.ngrok-free.app', '.ngrok.app', '.loca.lt'],
-    proxy: { '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false } },
+    proxy: { '/api': { target: process.env.VITE_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: false } },
   },
 });
