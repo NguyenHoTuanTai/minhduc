@@ -1,5 +1,7 @@
-// Cong sinh vien cong khai: xem danh hieu dang mo, nop ho so + anh nen <= 500KB, nhan accessCode va tra cuu / bo sung minh chung
+// Cong sinh vien cong khai: bo cuc .shell + .side giong /don-vi, chia luoi can doi tren desktop va responsive tren mobile
 import { FormEvent, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { LogoTrio } from '../components/Brand';
 import { fmt } from '../format';
 import {
   applyHonorApplication, CriterionReviewStatus, deleteHonorEvidence, Faculty, fetchHonorEvidenceBlob,
@@ -95,23 +97,16 @@ export function HonorPublicPortal() {
   }
 
   return (
-    <div className="pub">
-      <header className="pub-head">
-        <div className="pub-logos">
-          <img src="/brand/logo-doan.png" alt="Đoàn TNCS Hồ Chí Minh" />
-          <img src="/brand/logo-hoi.png" alt="Hội Sinh viên Việt Nam" />
-        </div>
-        <div>Đoàn Thanh niên · Hội Sinh viên</div>
-        <b>Cổng hồ sơ tuyên dương</b>
-      </header>
-
-      <main className="pub-body">
-        <div className="seg pub-tabs" role="tablist" aria-label="Chức năng cổng tuyên dương">
+    <div className="pub shell">
+      <nav className="side" aria-label="Điều hướng cổng tuyên dương">
+        <div className="brand"><LogoTrio size={30} /><span>Đoàn - Hội TDC</span></div>
+        <div className="group">Tuyên dương</div>
+        <div role="tablist" aria-label="Chức năng cổng tuyên dương">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'submit'}
-            className={tab === 'submit' ? 'on' : ''}
+            className={`side-item${tab === 'submit' ? ' active' : ''}`}
             onClick={() => setTab('submit')}
           >
             Nộp hồ sơ
@@ -120,24 +115,50 @@ export function HonorPublicPortal() {
             type="button"
             role="tab"
             aria-selected={tab === 'lookup'}
-            className={tab === 'lookup' ? 'on' : ''}
+            className={`side-item${tab === 'lookup' ? ' active' : ''}`}
             onClick={() => setTab('lookup')}
           >
             Tra cứu &amp; Bổ sung
           </button>
         </div>
+        <div className="group">Sinh viên</div>
+        <Link to="/tra-cuu">Lịch sử điểm danh</Link>
+        <div className="group">Cán bộ</div>
+        <Link to="/dang-nhap">Đăng nhập quản trị</Link>
+      </nav>
 
-        {tab === 'submit' ? (
-          <SubmitTab
-            honors={honors}
-            faculties={faculties}
-            loadError={loadError}
-            onGoLookup={openLookupWith}
-          />
-        ) : (
-          <LookupTab initialAuth={prefillAuth} />
-        )}
-      </main>
+      <div className="main">
+        <header className="top split">
+          <span className="sub" style={{ margin: 0 }}>
+            Đoàn Thanh niên · Hội Sinh viên — Cổng hồ sơ tuyên dương
+          </span>
+          <span className="badge info">Cổng sinh viên công khai</span>
+        </header>
+
+        <main className="content wide">
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <div>
+              <h1>{tab === 'submit' ? 'Nộp hồ sơ tuyên dương' : 'Tra cứu & Bổ sung hồ sơ'}</h1>
+              <p className="sub">
+                {tab === 'submit'
+                  ? 'Chọn danh hiệu đang mở, khai báo tiêu chí và tải ảnh minh chứng (tự động nén ≤ 500KB) để nhận mã truy cập.'
+                  : 'Nhập MSSV và mã truy cập 8 ký tự để xem nhận xét từng tiêu chí hoặc gửi bổ sung minh chứng.'}
+              </p>
+            </div>
+          </div>
+
+          {tab === 'submit' ? (
+            <SubmitTab
+              honors={honors}
+              faculties={faculties}
+              loadError={loadError}
+              onGoLookup={openLookupWith}
+            />
+          ) : (
+            <LookupTab initialAuth={prefillAuth} />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
@@ -265,7 +286,7 @@ function SubmitTab(p: {
   if (done) {
     const code = done.result.accessCode;
     return (
-      <section className="pub-card">
+      <section className="card" style={{ maxWidth: 680 }}>
         <span className="badge ok">Đã tiếp nhận hồ sơ</span>
         <h2 style={{ marginTop: 10 }}>{done.result.application.honorTitle}</h2>
         <p className="sub" style={{ marginBottom: 12 }}>
@@ -300,21 +321,22 @@ function SubmitTab(p: {
           </div>
         )}
 
-        <button
-          type="button"
-          className="btn primary pub-btn"
-          onClick={() => p.onGoLookup({ mssv: done.result.application.mssv, accessCode: done.usedCode })}
-        >
-          Tra cứu hồ sơ ngay
-        </button>
-        <button
-          type="button"
-          className="btn pub-btn"
-          style={{ marginTop: 10 }}
-          onClick={() => { setDone(null); setSelectedId(''); }}
-        >
-          Đăng ký danh hiệu khác
-        </button>
+        <div className="row" style={{ marginTop: 14 }}>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => p.onGoLookup({ mssv: done.result.application.mssv, accessCode: done.usedCode })}
+          >
+            Tra cứu hồ sơ ngay
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => { setDone(null); setSelectedId(''); }}
+          >
+            Đăng ký danh hiệu khác
+          </button>
+        </div>
       </section>
     );
   }
@@ -325,84 +347,89 @@ function SubmitTab(p: {
       {!p.loadError && !p.honors && <p>Đang tải danh sách danh hiệu…</p>}
 
       {p.honors && p.honors.length === 0 && (
-        <section className="pub-card">
+        <section className="card">
           <p style={{ margin: 0 }}>Hiện chưa có danh hiệu tuyên dương nào đang mở đăng ký.</p>
         </section>
       )}
 
       {p.honors && p.honors.length > 0 && (
-        <section className="pub-card">
+        <section className="card">
           <h2>Danh hiệu đang mở</h2>
-          {p.honors.map((h) => {
-            const active = h.id === selectedId;
-            return (
-              <div key={h.id} className="pub-crit">
-                <div className="pub-crit-head">
-                  <div>
-                    <strong>{h.title}</strong>
-                    <div className="sub" style={{ margin: '2px 0 0' }}>
-                      {h.academicYearName ? `Năm học ${h.academicYearName} · ` : ''}Hạn nộp: {fmt(h.closeAt)}
+          <div className="honor-cards">
+            {p.honors.map((h) => {
+              const active = h.id === selectedId;
+              return (
+                <div key={h.id} className={`pub-crit${active ? ' selected' : ''}`}>
+                  <div className="pub-crit-head">
+                    <div>
+                      <strong>{h.title}</strong>
+                      <div className="sub" style={{ margin: '2px 0 0' }}>
+                        {h.academicYearName ? `Năm học ${h.academicYearName} · ` : ''}Hạn nộp: {fmt(h.closeAt)}
+                      </div>
                     </div>
+                    <span className="badge info">{h.criteria.length} tiêu chí</span>
                   </div>
-                  <span className="badge info">{h.criteria.length} tiêu chí</span>
+                  {h.description && <p className="sub" style={{ margin: '6px 0 10px' }}>{h.description}</p>}
+                  <ul className="plain" style={{ fontSize: 13, marginBottom: 14 }}>
+                    {h.criteria.map((c) => (
+                      <li key={c.id}>
+                        • {c.title}{' '}
+                        {c.isRequired && <span className="badge wait">Bắt buộc</span>}{' '}
+                        {c.requiresEvidence && <span className="badge draft">Cần ảnh</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className={active ? 'btn' : 'btn primary'}
+                    style={{ marginTop: 'auto' }}
+                    onClick={() => pickHonor(h)}
+                  >
+                    {active ? 'Đang chọn danh hiệu này' : `Đăng ký ${h.title}`}
+                  </button>
                 </div>
-                {h.description && <p className="sub" style={{ margin: '6px 0 8px' }}>{h.description}</p>}
-                <ul className="plain" style={{ fontSize: 13, marginBottom: 10 }}>
-                  {h.criteria.map((c) => (
-                    <li key={c.id}>
-                      • {c.title}{' '}
-                      {c.isRequired && <span className="badge wait">Bắt buộc</span>}{' '}
-                      {c.requiresEvidence && <span className="badge draft">Cần ảnh</span>}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className={active ? 'btn pub-btn' : 'btn primary pub-btn'}
-                  onClick={() => pickHonor(h)}
-                >
-                  {active ? 'Đang chọn danh hiệu này' : `Đăng ký ${h.title}`}
-                </button>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </section>
       )}
 
       {selectedHonor && (
-        <form className="pub-card" onSubmit={handleSubmit}>
+        <form className="card" onSubmit={handleSubmit}>
           <h2>Đăng ký: {selectedHonor.title}</h2>
           <p className="sub">Thông tin chung chỉ cần nhập một lần cho toàn bộ tiêu chí.</p>
           {error && <div className="error" role="alert">{error}</div>}
 
-          <label className="field">
-            <span>Mã số sinh viên (MSSV)</span>
-            <input
-              className="mono"
-              required
-              maxLength={20}
-              placeholder="Ví dụ: 24211TM1152"
-              value={mssv}
-              onChange={(e) => setMssv(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Họ và tên</span>
-            <input
-              required
-              minLength={2}
-              maxLength={100}
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Khoa</span>
-            <select required value={facultyUnitId} onChange={(e) => setFacultyUnitId(e.target.value)}>
-              <option value="">Chọn khoa</option>
-              {p.faculties.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
-          </label>
+          <div className="honor-student-grid">
+            <label className="field">
+              <span>Mã số sinh viên (MSSV)</span>
+              <input
+                className="mono"
+                required
+                maxLength={20}
+                placeholder="Ví dụ: 24211TM1152"
+                value={mssv}
+                onChange={(e) => setMssv(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Họ và tên</span>
+              <input
+                required
+                minLength={2}
+                maxLength={100}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Khoa</span>
+              <select required value={facultyUnitId} onChange={(e) => setFacultyUnitId(e.target.value)}>
+                <option value="">Chọn khoa</option>
+                {p.faculties.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            </label>
+          </div>
 
           <label className="check">
             <input
@@ -414,7 +441,7 @@ function SubmitTab(p: {
           </label>
 
           {hasExistingCode && (
-            <label className="field">
+            <label className="field" style={{ maxWidth: 340 }}>
               <span>Mã truy cập hiện tại (8 ký tự)</span>
               <input
                 className="mono"
@@ -427,118 +454,124 @@ function SubmitTab(p: {
             </label>
           )}
 
-          <h3 style={{ margin: '18px 0 10px', fontSize: 16 }}>Khai báo minh chứng theo tiêu chí</h3>
-          {selectedHonor.criteria.map((c) => {
-            const d = drafts[c.id] ?? emptyDraft(c.isRequired);
-            const maxFiles = Math.min(c.maxFiles || 5, 5);
-            return (
-              <div key={c.id} className="pub-crit">
-                <div className="pub-crit-head">
-                  <div>
-                    <strong>{c.title}</strong>
-                    {c.description && <div className="sub" style={{ margin: '2px 0 0' }}>{c.description}</div>}
+          <h3 style={{ margin: '18px 0 12px', fontSize: 16 }}>Khai báo minh chứng theo tiêu chí</h3>
+          <div className="honor-crit-grid">
+            {selectedHonor.criteria.map((c) => {
+              const d = drafts[c.id] ?? emptyDraft(c.isRequired);
+              const maxFiles = Math.min(c.maxFiles || 5, 5);
+              return (
+                <div key={c.id} className="pub-crit">
+                  <div className="pub-crit-head">
+                    <div>
+                      <strong>{c.title}</strong>
+                      {c.description && <div className="sub" style={{ margin: '2px 0 0' }}>{c.description}</div>}
+                    </div>
+                    <span className={`badge ${c.isRequired ? 'wait' : 'draft'}`}>
+                      {c.isRequired ? 'Bắt buộc' : 'Tùy chọn'}
+                    </span>
                   </div>
-                  <span className={`badge ${c.isRequired ? 'wait' : 'draft'}`}>
-                    {c.isRequired ? 'Bắt buộc' : 'Tùy chọn'}
-                  </span>
+
+                  {!c.isRequired && (
+                    <label className="check" style={{ marginBottom: 8 }}>
+                      <input
+                        type="checkbox"
+                        checked={d.enabled}
+                        onChange={(e) => updateDraft(c.id, { enabled: e.target.checked })}
+                      />
+                      <span>Khai báo tiêu chí này</span>
+                    </label>
+                  )}
+
+                  {d.enabled && (
+                    <>
+                      <label className="field">
+                        <span>Mô tả việc đáp ứng tiêu chí *</span>
+                        <textarea
+                          rows={3}
+                          required
+                          maxLength={2000}
+                          placeholder="Nêu thành tích, điểm số hoặc hoạt động cụ thể…"
+                          value={d.description}
+                          onChange={(e) => updateDraft(c.id, { description: e.target.value })}
+                        />
+                      </label>
+                      <div className="grid2">
+                        <label className="field">
+                          <span>Ngày đạt thành tích *</span>
+                          <input
+                            type="date"
+                            required
+                            value={d.achievedOn}
+                            onChange={(e) => updateDraft(c.id, { achievedOn: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Đơn vị xác nhận *</span>
+                          <input
+                            required
+                            maxLength={200}
+                            placeholder="Ví dụ: Phòng Đào tạo, Đoàn khoa CNTT…"
+                            value={d.confirmingUnit}
+                            onChange={(e) => updateDraft(c.id, { confirmingUnit: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                      <label className="field">
+                        <span>
+                          Ảnh minh chứng {c.requiresEvidence ? '(bắt buộc, ' : '(tùy chọn, '}tự động nén ≤ 500KB, tối đa {maxFiles} ảnh)
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          multiple
+                          onChange={(e) => {
+                            void handleSelectFiles(c, e.target.files);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {d.fileError && <div className="error" role="alert">{d.fileError}</div>}
+                      {d.files.length > 0 && (
+                        <ul className="pub-crit-files">
+                          {d.files.map((item, idx) => (
+                            <li key={`${item.file.name}-${idx}`}>
+                              <span>
+                                {item.file.name} ({formatKb(item.compressedBytes)}
+                                {item.compressedBytes < item.originalBytes ? ` từ ${formatKb(item.originalBytes)}` : ''})
+                              </span>
+                              <button
+                                type="button"
+                                className="link danger"
+                                onClick={() =>
+                                  updateDraft(c.id, { files: d.files.filter((_, i) => i !== idx), fileError: '' })
+                                }
+                              >
+                                Xóa
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <label className="field" style={{ marginTop: 10, marginBottom: 0 }}>
+                        <span>Ghi chú (không bắt buộc)</span>
+                        <input
+                          maxLength={1000}
+                          value={d.note}
+                          onChange={(e) => updateDraft(c.id, { note: e.target.value })}
+                        />
+                      </label>
+                    </>
+                  )}
                 </div>
+              );
+            })}
+          </div>
 
-                {!c.isRequired && (
-                  <label className="check" style={{ marginBottom: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={d.enabled}
-                      onChange={(e) => updateDraft(c.id, { enabled: e.target.checked })}
-                    />
-                    <span>Khai báo tiêu chí này</span>
-                  </label>
-                )}
-
-                {d.enabled && (
-                  <>
-                    <label className="field">
-                      <span>Mô tả việc đáp ứng tiêu chí *</span>
-                      <textarea
-                        rows={3}
-                        required
-                        maxLength={2000}
-                        placeholder="Nêu thành tích, điểm số hoặc hoạt động cụ thể…"
-                        value={d.description}
-                        onChange={(e) => updateDraft(c.id, { description: e.target.value })}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Ngày đạt thành tích *</span>
-                      <input
-                        type="date"
-                        required
-                        value={d.achievedOn}
-                        onChange={(e) => updateDraft(c.id, { achievedOn: e.target.value })}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Đơn vị xác nhận *</span>
-                      <input
-                        required
-                        maxLength={200}
-                        placeholder="Ví dụ: Phòng Đào tạo, Đoàn khoa CNTT…"
-                        value={d.confirmingUnit}
-                        onChange={(e) => updateDraft(c.id, { confirmingUnit: e.target.value })}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>
-                        Ảnh minh chứng {c.requiresEvidence ? '(bắt buộc, ' : '(tùy chọn, '}tự động nén ≤ 500KB, tối đa {maxFiles} ảnh)
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        multiple
-                        onChange={(e) => {
-                          void handleSelectFiles(c, e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                    {d.fileError && <div className="error" role="alert">{d.fileError}</div>}
-                    {d.files.length > 0 && (
-                      <ul className="pub-crit-files">
-                        {d.files.map((item, idx) => (
-                          <li key={`${item.file.name}-${idx}`}>
-                            <span>
-                              {item.file.name} ({formatKb(item.compressedBytes)}
-                              {item.compressedBytes < item.originalBytes ? ` từ ${formatKb(item.originalBytes)}` : ''})
-                            </span>
-                            <button
-                              type="button"
-                              className="link danger"
-                              onClick={() =>
-                                updateDraft(c.id, { files: d.files.filter((_, i) => i !== idx), fileError: '' })
-                              }
-                            >
-                              Xóa
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <label className="field" style={{ marginTop: 10 }}>
-                      <span>Ghi chú (không bắt buộc)</span>
-                      <input
-                        maxLength={1000}
-                        value={d.note}
-                        onChange={(e) => updateDraft(c.id, { note: e.target.value })}
-                      />
-                    </label>
-                  </>
-                )}
-              </div>
-            );
-          })}
-
-          <button className="btn primary pub-btn" disabled={busy}>
-            {busy ? 'Đang gửi hồ sơ…' : 'Nộp hồ sơ tuyên dương'}
-          </button>
+          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 18 }}>
+            <button className="btn primary" disabled={busy}>
+              {busy ? 'Đang gửi hồ sơ…' : 'Nộp hồ sơ tuyên dương'}
+            </button>
+          </div>
         </form>
       )}
     </>
@@ -588,40 +621,43 @@ function LookupTab({ initialAuth }: { initialAuth: HonorAuth | null }) {
 
   return (
     <>
-      <form className="pub-card" onSubmit={onSubmit}>
+      <form className="card" onSubmit={onSubmit}>
         <h2>Tra cứu hồ sơ tuyên dương</h2>
-        <p className="sub">Nhập MSSV và mã truy cập 8 ký tự dùng chung của bạn.</p>
         {error && <div className="error" role="alert">{error}</div>}
-        <label className="field">
-          <span>Mã số sinh viên (MSSV)</span>
-          <input
-            className="mono"
-            required
-            maxLength={20}
-            value={mssv}
-            onChange={(e) => setMssv(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Mã truy cập (8 ký tự)</span>
-          <input
-            className="mono"
-            required
-            maxLength={8}
-            value={accessCode}
-            onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-          />
-        </label>
-        <button className="btn primary pub-btn" disabled={busy}>
-          {busy ? 'Đang tra cứu…' : 'Tra cứu hồ sơ'}
-        </button>
+        <div className="honor-lookup-grid">
+          <label className="field">
+            <span>Mã số sinh viên (MSSV)</span>
+            <input
+              className="mono"
+              required
+              maxLength={20}
+              placeholder="Ví dụ: 24211TM1152"
+              value={mssv}
+              onChange={(e) => setMssv(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Mã truy cập (8 ký tự)</span>
+            <input
+              className="mono"
+              required
+              maxLength={8}
+              placeholder="Nhập mã 8 ký tự"
+              value={accessCode}
+              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+            />
+          </label>
+          <button className="btn primary" style={{ padding: '11px 20px' }} disabled={busy}>
+            {busy ? 'Đang tra cứu…' : 'Tra cứu hồ sơ'}
+          </button>
+        </div>
         <span className="hint" style={{ marginTop: 10 }}>
           Quên mã truy cập? Không thể khôi phục mã cũ theo MSSV; vui lòng liên hệ Đoàn trường hoặc Văn phòng Đoàn Khoa để xác minh và được cấp lại mã mới.
         </span>
       </form>
 
       {apps && apps.length === 0 && (
-        <section className="pub-card">
+        <section className="card">
           <p style={{ margin: 0 }}>Chưa có hồ sơ tuyên dương nào cho MSSV này.</p>
         </section>
       )}
@@ -649,8 +685,8 @@ function ApplicationCard({
 }) {
   const [label, tone] = APP_STATUS[app.status];
   return (
-    <section className="pub-card">
-      <div className="pub-crit-head">
+    <section className="card">
+      <div className="pub-crit-head" style={{ marginBottom: 12 }}>
         <div>
           <h2 style={{ margin: 0 }}>{app.honorTitle}</h2>
           <div className="sub" style={{ margin: '4px 0 0' }}>
@@ -667,15 +703,17 @@ function ApplicationCard({
         <div className="notice">Kết luận hội đồng: {app.decisionNote}</div>
       )}
 
-      {app.criteria.map((c) => (
-        <CriterionStatusCard
-          key={c.criterionId}
-          app={app}
-          criterion={c}
-          auth={auth}
-          onRefresh={onRefresh}
-        />
-      ))}
+      <div className="honor-crit-grid">
+        {app.criteria.map((c) => (
+          <CriterionStatusCard
+            key={c.criterionId}
+            app={app}
+            criterion={c}
+            auth={auth}
+            onRefresh={onRefresh}
+          />
+        ))}
+      </div>
     </section>
   );
 }
@@ -883,7 +921,7 @@ function CriterionStatusCard({
         <button
           type="button"
           className="btn"
-          style={{ marginTop: 10 }}
+          style={{ marginTop: 10, alignSelf: 'flex-start' }}
           onClick={() => setEditing(true)}
         >
           {status === 'SUPPLEMENT_REQUIRED' ? 'Gửi bổ sung minh chứng' : 'Chỉnh sửa tiêu chí'}
@@ -896,14 +934,16 @@ function CriterionStatusCard({
             <span>Mô tả việc đáp ứng tiêu chí *</span>
             <textarea rows={3} required maxLength={2000} value={desc} onChange={(e) => setDesc(e.target.value)} />
           </label>
-          <label className="field">
-            <span>Ngày đạt thành tích *</span>
-            <input type="date" required value={achievedOn} onChange={(e) => setAchievedOn(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Đơn vị xác nhận *</span>
-            <input required maxLength={200} value={unit} onChange={(e) => setUnit(e.target.value)} />
-          </label>
+          <div className="grid2">
+            <label className="field">
+              <span>Ngày đạt thành tích *</span>
+              <input type="date" required value={achievedOn} onChange={(e) => setAchievedOn(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>Đơn vị xác nhận *</span>
+              <input required maxLength={200} value={unit} onChange={(e) => setUnit(e.target.value)} />
+            </label>
+          </div>
           <label className="field">
             <span>Ghi chú (không bắt buộc)</span>
             <input maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
