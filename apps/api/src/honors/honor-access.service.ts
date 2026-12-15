@@ -100,7 +100,7 @@ export class HonorAccessService {
           SET fail_count = IF(locked_until IS NOT NULL, 1, fail_count + 1),
               locked_until = IF(fail_count >= ?, ?, NULL)
         WHERE mssv = ? AND (locked_until IS NULL OR locked_until <= ?)`,
-      [ACCESS_CODE_MAX_FAILS - 1, new Date(now.getTime() + ACCESS_CODE_LOCK_MS), mssv, now],
+      [ACCESS_CODE_MAX_FAILS, new Date(now.getTime() + ACCESS_CODE_LOCK_MS), mssv, now],
     );
     if (take.affectedRows === 0) {
       throw appError(429, 'ACCESS_CODE_LOCKED', 'Bạn đã nhập sai mã truy cập quá nhiều lần, vui lòng thử lại sau 15 phút.');
