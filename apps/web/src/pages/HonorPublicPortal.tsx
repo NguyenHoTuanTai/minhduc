@@ -1,6 +1,6 @@
 // Cong sinh vien cong khai: bo cuc .shell + .side giong /don-vi, chia luoi can doi tren desktop va responsive tren mobile
 import { FormEvent, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { LogoTrio } from '../components/Brand';
 import { fmt } from '../format';
 import {
@@ -79,12 +79,28 @@ async function compressForSlot(
   return { accepted, error: errors.join(' ') };
 }
 
+interface HonorPortalNavState {
+  tab?: 'submit' | 'lookup';
+  auth?: HonorAuth;
+}
+
 export function HonorPublicPortal() {
-  const [tab, setTab] = useState<'submit' | 'lookup'>('submit');
+  const loc = useLocation();
+  const navState = (loc.state ?? null) as HonorPortalNavState | null;
+  const [tab, setTab] = useState<'submit' | 'lookup'>(navState?.tab ?? 'submit');
   const [honors, setHonors] = useState<PublicHonor[] | null>(null);
   const [faculties, setFaculties] = useState<Faculty[]>([]);
   const [loadError, setLoadError] = useState('');
-  const [prefillAuth, setPrefillAuth] = useState<HonorAuth | null>(null);
+  const [prefillAuth, setPrefillAuth] = useState<HonorAuth | null>(navState?.auth ?? null);
+
+  useEffect(() => {
+    if (navState?.auth) {
+      setPrefillAuth(navState.auth);
+      setTab(navState.tab ?? 'lookup');
+    } else if (navState?.tab) {
+      setTab(navState.tab);
+    }
+  }, [navState]);
 
   useEffect(() => {
     listOpenHonors().then(setHonors).catch((e: PublicError) => setLoadError(e.message));
@@ -121,8 +137,6 @@ export function HonorPublicPortal() {
             Tra cứu &amp; Bổ sung
           </button>
         </div>
-        <div className="group">Sinh viên</div>
-        <Link to="/tra-cuu">Lịch sử điểm danh</Link>
         <div className="group">Cán bộ</div>
         <Link to="/dang-nhap">Đăng nhập quản trị</Link>
       </nav>

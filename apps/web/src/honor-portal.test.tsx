@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PublicHonor, PublicHonorApplication } from './publicApi';
+
+vi.mock('./auth', () => ({ useAuth: () => ({ user: null, loading: false, setUser: vi.fn() }) }));
 
 const apiCalls: Array<[string, ...unknown[]]> = [];
 
@@ -104,6 +106,7 @@ vi.mock('./publicApi', async (orig) => ({
 
 const { compressEvidenceImage } = await import('./utils/imageCompress');
 const { HonorPublicPortal } = await import('./pages/HonorPublicPortal');
+const { Login } = await import('./pages/Login');
 
 describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
   beforeEach(() => {
@@ -263,5 +266,50 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
       cb(new Blob([new Uint8Array(600 * 1024)], { type: 'image/jpeg' }));
     });
     await expect(compressEvidenceImage(bigFile)).rejects.toThrow(/500KB/);
+  });
+
+  it('khong hien muc Sinh vien hay Lich su diem danh o navbar; trang /dang-nhap co tab Sinh vien dan vao /nop-ho-so-tuyen-duong', async () => {
+    const user = userEvent.setup();
+    lookupResult = [
+      {
+        id: 'app-stu',
+        honorId: 'h1',
+        honorCode: 'SV5T',
+        honorTitle: 'Sinh viên 5 Tốt',
+        academicYearName: '2026-2027',
+        honorLocked: false,
+        closeAt: '2026-12-30T16:59:59Z',
+        mssv: '24211TM1152',
+        fullName: 'Nguyễn Hồ Tuấn Tài',
+        facultyUnitId: 'f1',
+        facultyName: 'Khoa Công nghệ thông tin',
+        status: 'SUBMITTED',
+        submittedAt: '2026-12-15T03:00:00Z',
+        decidedAt: null,
+        decisionNote: null,
+        criteria: [],
+      },
+    ];
+
+    render(
+      <MemoryRouter initialEntries={['/dang-nhap']}>
+        <Routes>
+          <Route path="/dang-nhap" element={<Login />} />
+          <Route path="/nop-ho-so-tuyen-duong" element={<HonorPublicPortal />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Sinh viên' }));
+    expect(screen.getByRole('link', { name: /Nộp hồ sơ tuyên dương lần đầu/ })).toHaveAttribute('href', '/nop-ho-so-tuyen-duong');
+
+    await user.type(screen.getByLabelText('Mã số sinh viên (MSSV)'), '24211tm1152');
+    await user.type(screen.getByLabelText('Mã truy cập (8 ký tự)'), 'K9XM4P2Q');
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập sinh viên' }));
+
+    expect(await screen.findByRole('heading', { name: 'Tra cứu & Bổ sung hồ sơ' })).toBeInTheDocument();
+    expect(await screen.findByText('Sinh viên 5 Tốt')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Lịch sử điểm danh' })).toBeNull();
+    expect(screen.queryByText('Sinh viên', { selector: '.group' })).toBeNull();
   });
 });
