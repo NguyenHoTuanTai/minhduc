@@ -14,6 +14,7 @@ import { CheckinPage } from './pages/CheckinPage';
 // [NV] 11: trang diem danh cong khai tai nhe - ma quan tri tach rieng, chi tai khi vao khu quan tri
 const Layout = lazy(() => import('./pages/Layout').then((m) => ({ default: m.Layout })));
 const Lookup = lazy(() => import('./pages/Lookup').then((m) => ({ default: m.Lookup })));
+const HonorPublicPortal = lazy(() => import('./pages/HonorPublicPortal').then((m) => ({ default: m.HonorPublicPortal })));
 const RequireAuth = lazy(() => import('./pages/Layout').then((m) => ({ default: m.RequireAuth })));
 const Present = lazy(() => import('./pages/Present').then((m) => ({ default: m.Present })));
 const RequireAdmin = lazy(() => import('./pages/Layout').then((m) => ({ default: m.RequireAdmin })));
@@ -48,6 +49,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/dang-nhap" element={<Login />} />
           <Route path="/diem-danh/:token" element={<CheckinPage />} />
           <Route path="/tra-cuu" element={<Lookup />} />
+          <Route path="/nop-ho-so-tuyen-duong" element={<HonorPublicPortal />} />
           <Route element={<RequireAuth />}>
             <Route path="/trinh-chieu/:id" element={<Present />} />
           </Route>

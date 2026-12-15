@@ -57,20 +57,43 @@ export interface Position {
   accuracyM: number;
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   const stored = localStorage.getItem(DEVICE_KEY);
   if (stored) headers['x-device-token'] = stored;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  let res: Response;
+  return headers;
+}
+
+async function sendPublic(path: string, init: RequestInit): Promise<Response> {
   try {
-    res = await fetch(`/api/public${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return await fetch(`/api/public${path}`, init);
   } catch {
     throw new PublicError(0, 'NETWORK', 'Mất kết nối mạng. Hãy kiểm tra mạng rồi bấm thử lại.');
   }
+}
+
+async function parsePublicJson<T>(res: Response): Promise<T> {
+  if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new PublicError(res.status, data?.code ?? 'ERROR', data?.message ?? 'Có lỗi xảy ra, vui lòng thử lại.', data);
   return data as T;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers = authHeaders();
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await sendPublic(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return parsePublicJson<T>(res);
+}
+
+async function callForm<T>(method: string, path: string, form: FormData, extraHeaders?: Record<string, string>): Promise<T> {
+  const headers = { ...authHeaders(), ...(extraHeaders ?? {}) };
+  const res = await sendPublic(path, { method, headers, body: form });
+  return parsePublicJson<T>(res);
 }
 
 export async function loadToken(token: string): Promise<TokenInfo> {
@@ -166,3 +189,182 @@ export interface HistoryItem {
 }
 
 export const myHistory = () => call<{ items: HistoryItem[] }>('GET', '/me/history');
+
+// ---------- Cong sinh vien Tuyen duong (/api/public/honors/*) ----------
+
+export type CriterionType = 'ACHIEVEMENT' | 'DOCUMENT' | 'PARTICIPATION' | 'OTHER';
+export type HonorApplicationStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'NEED_SUPPLEMENT' | 'APPROVED' | 'REJECTED';
+export type CriterionReviewStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'SUPPLEMENT_REQUIRED';
+
+export interface PublicHonorCriterion {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  type: CriterionType;
+  isRequired: boolean;
+  requiresEvidence: boolean;
+  maxFiles: number;
+  sortOrder: number;
+}
+
+export interface PublicHonor {
+  id: string;
+  academicYearId: string;
+  academicYearName: string | null;
+  code: string;
+  title: string;
+  description: string | null;
+  openAt: string;
+  closeAt: string;
+  isLocked: boolean;
+  criteria: PublicHonorCriterion[];
+}
+
+export interface PublicHonorEvidenceFile {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface PublicHonorCriterionEntry {
+  id: string;
+  description: string;
+  achievedOn: string;
+  confirmingUnit: string;
+  note: string | null;
+  reviewStatus: CriterionReviewStatus;
+  reviewComment: string | null;
+  reviewedAt: string | null;
+  evidenceFiles: PublicHonorEvidenceFile[];
+}
+
+export interface PublicHonorApplicationCriterion {
+  criterionId: string;
+  code: string;
+  title: string;
+  criterionDescription: string | null;
+  type: CriterionType;
+  isRequired: boolean;
+  requiresEvidence: boolean;
+  maxFiles: number;
+  entry: PublicHonorCriterionEntry | null;
+}
+
+export interface PublicHonorApplication {
+  id: string;
+  honorId: string;
+  honorCode: string;
+  honorTitle: string;
+  academicYearName: string | null;
+  honorLocked: boolean;
+  closeAt: string | null;
+  mssv: string;
+  fullName: string;
+  facultyUnitId: string;
+  facultyName: string | null;
+  status: HonorApplicationStatus;
+  submittedAt: string;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  criteria: PublicHonorApplicationCriterion[];
+}
+
+export interface HonorCriterionEntryInput {
+  criterionId: string;
+  description: string;
+  achievedOn: string;
+  confirmingUnit: string;
+  note?: string;
+}
+
+export interface HonorApplyInput {
+  honorId: string;
+  mssv: string;
+  fullName: string;
+  facultyUnitId: string;
+  accessCode?: string;
+  criteria?: HonorCriterionEntryInput[];
+}
+
+export interface HonorApplyResult {
+  application: PublicHonorApplication;
+  accessCode: string | null;
+  hasExistingAccessCode: boolean;
+}
+
+export interface HonorAuth {
+  mssv: string;
+  accessCode: string;
+}
+
+export const listOpenHonors = () => call<PublicHonor[]>('GET', '/honors');
+
+export const applyHonorApplication = (input: HonorApplyInput) =>
+  call<HonorApplyResult>('POST', '/honors/applications', input);
+
+export const lookupHonorApplications = (mssv: string, accessCode: string) =>
+  call<{ mssv: string; applications: PublicHonorApplication[] }>('POST', '/honors/lookup', { mssv, accessCode });
+
+export const supplementHonorCriterion = (
+  applicationId: string,
+  criterionId: string,
+  input: HonorAuth & { description: string; achievedOn: string; confirmingUnit: string; note?: string },
+) =>
+  call<{ application: PublicHonorApplication }>(
+    'PATCH',
+    `/honors/applications/${encodeURIComponent(applicationId)}/criteria/${encodeURIComponent(criterionId)}`,
+    input,
+  );
+
+export function uploadHonorEvidence(
+  applicationId: string,
+  criterionId: string,
+  file: File,
+  auth: HonorAuth,
+  entry?: { description: string; achievedOn: string; confirmingUnit: string; note?: string },
+): Promise<PublicHonorEvidenceFile> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('mssv', auth.mssv);
+  form.append('accessCode', auth.accessCode);
+  if (entry) {
+    form.append('description', entry.description);
+    form.append('achievedOn', entry.achievedOn);
+    form.append('confirmingUnit', entry.confirmingUnit);
+    if (entry.note) form.append('note', entry.note);
+  }
+  return callForm<PublicHonorEvidenceFile>(
+    'POST',
+    `/honors/applications/${encodeURIComponent(applicationId)}/criteria/${encodeURIComponent(criterionId)}/evidence`,
+    form,
+  );
+}
+
+export function replaceHonorEvidence(fileId: string, file: File, auth: HonorAuth): Promise<PublicHonorEvidenceFile> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('mssv', auth.mssv);
+  form.append('accessCode', auth.accessCode);
+  return callForm<PublicHonorEvidenceFile>('POST', `/honors/evidence/${encodeURIComponent(fileId)}/replace`, form);
+}
+
+export const deleteHonorEvidence = (fileId: string, auth: HonorAuth) =>
+  call<void>('DELETE', `/honors/evidence/${encodeURIComponent(fileId)}`, auth);
+
+export async function fetchHonorEvidenceBlob(fileId: string, auth: HonorAuth): Promise<Blob> {
+  const headers = {
+    ...authHeaders(),
+    'x-honor-mssv': auth.mssv,
+    'x-honor-access-code': auth.accessCode,
+  };
+  const res = await sendPublic(`/honors/evidence/${encodeURIComponent(fileId)}`, { method: 'GET', headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new PublicError(res.status, data?.code ?? 'ERROR', data?.message ?? 'Không tải được ảnh minh chứng.', data);
+  }
+  return res.blob();
+}
+
