@@ -135,12 +135,32 @@ export class ReviewCriterionDto {
   comment?: string;
 }
 
-export class DecideApplicationDto {
-  @IsIn(['APPROVED', 'REJECTED'], { message: 'Quyết định chỉ có thể là APPROVED hoặc REJECTED' })
-  decision: 'APPROVED' | 'REJECTED';
+export class FacultyReviewDto {
+  @IsIn(['RECOMMEND_APPROVE', 'RECOMMEND_REJECT', 'NEED_SUPPLEMENT'], { message: 'Kết quả rà soát không hợp lệ' })
+  result: 'RECOMMEND_APPROVE' | 'RECOMMEND_REJECT' | 'NEED_SUPPLEMENT';
 
-  @IsOptional() @Transform(text) @Transform(emptyToNull) @IsString() @Length(1, 1000)
-  note?: string | null;
+  @ValidateIf((o: FacultyReviewDto) => o.result !== 'RECOMMEND_APPROVE')
+  @Transform(text) @IsString() @Length(1, 1000, { message: 'Cần nhập ghi chú khi đề xuất không đạt hoặc yêu cầu bổ sung' })
+  note?: string;
+}
+
+export class DecideApplicationDto {
+  @IsIn(['APPROVED', 'REJECTED', 'NEED_SUPPLEMENT'], {
+    message: 'Quyết định chỉ có thể là APPROVED (ĐẠT), REJECTED (CHƯA ĐẠT) hoặc NEED_SUPPLEMENT (BỔ SUNG THÔNG TIN)',
+  })
+  decision: 'APPROVED' | 'REJECTED' | 'NEED_SUPPLEMENT';
+
+  @ValidateIf((o: DecideApplicationDto) => o.decision !== 'APPROVED')
+  @Transform(text) @IsString() @Length(1, 1000, { message: 'Cần nhập nhận xét khi chưa đạt hoặc yêu cầu bổ sung' })
+  note?: string;
+
+  @IsOptional() @Transform(text) @Transform(emptyToNull) @IsString() @Length(1, 2000, { message: 'Nội dung vinh danh tối đa 2000 ký tự' })
+  citationText?: string | null;
+}
+
+export class UpdateCitationDto {
+  @IsOptional() @Transform(text) @Transform(emptyToNull) @IsString() @Length(1, 2000, { message: 'Nội dung vinh danh tối đa 2000 ký tự' })
+  citationText?: string | null;
 }
 
 export class HonorApplicationQuery extends PaginationQuery {

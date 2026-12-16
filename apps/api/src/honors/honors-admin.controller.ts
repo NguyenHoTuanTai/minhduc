@@ -10,8 +10,8 @@ import { CurrentUser, Roles } from '../common/decorators';
 import { ReasonDto } from '../common/dto/reason.dto';
 import { Err } from '../common/errors';
 import {
-  CreateHonorApplicationDto, CreateHonorDto, DecideApplicationDto, HonorApplicationQuery,
-  ReviewCriterionDto, UpdateHonorDto, UpsertCriterionEntryDto,
+  CreateHonorApplicationDto, CreateHonorDto, DecideApplicationDto, FacultyReviewDto, HonorApplicationQuery,
+  ReviewCriterionDto, UpdateCitationDto, UpdateHonorDto, UpsertCriterionEntryDto,
 } from './dto/honors.dto';
 import { HonorsService, UploadedImageInput } from './honors.service';
 
@@ -109,6 +109,26 @@ export class HonorsAdminController {
     @Body() dto: ReviewCriterionDto,
   ) {
     return this.honors.reviewCriterion(u, id, criterionId, dto);
+  }
+
+  @Post('applications/:id/faculty-review')
+  @HttpCode(200)
+  facultyReview(
+    @CurrentUser() u: CurrentUserType,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: FacultyReviewDto,
+  ) {
+    return this.honors.facultyReview(u, id, dto);
+  }
+
+  @Roles('SCHOOL_ADMIN')
+  @Patch('applications/:id/citation')
+  updateCitation(
+    @CurrentUser() u: CurrentUserType,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCitationDto,
+  ) {
+    return this.honors.updateCitation(u, id, dto.citationText ?? null);
   }
 
   @Roles('SCHOOL_ADMIN')

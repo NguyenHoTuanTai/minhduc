@@ -49,6 +49,18 @@ export class HonorApplication {
   @Column({ name: 'decision_note', type: 'varchar', length: 1000, nullable: true })
   decisionNote: string | null;
 
+  @Column({ name: 'citation_text', type: 'varchar', length: 2000, nullable: true })
+  citationText: string | null;
+
+  @Column({ name: 'faculty_reviewed_at', type: 'datetime', precision: 3, nullable: true })
+  facultyReviewedAt: Date | null;
+
+  @Column({ name: 'faculty_reviewed_by', type: 'varchar', length: 36, nullable: true })
+  facultyReviewedBy: string | null;
+
+  @Column({ name: 'faculty_note', type: 'varchar', length: 1000, nullable: true })
+  facultyNote: string | null;
+
   @Column({ name: 'created_by', type: 'varchar', length: 36, nullable: true })
   createdBy: string | null;
 
