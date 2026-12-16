@@ -322,3 +322,27 @@ td .mono, td.mono { white-space: nowrap; }
   .user-trigger { padding: 3px; }
   .user-panel { width: min(300px, calc(100vw - 24px)); }
 }
+
+/* ---- tuyen duong & xet duyet 3 trang thai (CN 2.2, 2.3) ---- */
+.stepper li.warn { color: var(--wait-fg); border-bottom-color: var(--wait-fg); }
+.stepper li.err { color: var(--err-fg); border-bottom-color: var(--err-fg); }
+.honor-criterion { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; background: #fff; }
+.honor-criterion:last-child { margin-bottom: 0; }
+.honor-criterion-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.honor-review-box { background: var(--bg); border-radius: 10px; padding: 12px; margin-top: 12px; }
+.review-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.review-pill { border: 1px solid #d6deea; background: #fff; color: var(--text); font: 600 14px 'Open Sans', sans-serif; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.review-pill.ok.on { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
+.review-pill.wait.on { background: var(--wait-bg); color: var(--wait-fg); border-color: var(--wait-fg); }
+.review-pill.err.on { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-fg); }
+.evidence-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; margin-top: 8px; }
+.evidence-item { border: 1px solid var(--border); border-radius: 10px; padding: 6px; background: #fff; display: flex; flex-direction: column; gap: 4px; }
+.evidence-thumb { display: block; border: 0; padding: 0; background: var(--bg); border-radius: 6px; overflow: hidden; cursor: zoom-in; aspect-ratio: 4 / 3; width: 100%; }
+.evidence-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.evidence-name { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lightbox-box { background: #fff; border-radius: 14px; padding: 18px; width: min(860px, 100%); max-height: 92vh; display: flex; flex-direction: column; gap: 12px; }
+.lightbox-img { max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; background: #13213c; }
+.citation-box { border-left: 4px solid var(--primary); background: #f8fbff; }
+.code-reveal { background: var(--ok-bg); color: var(--ok-fg); border: 1px solid #b5dec9; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.code-reveal .code-val { display: inline-block; font: 700 22px 'JetBrains Mono', monospace; letter-spacing: 0.14em; background: #fff; color: var(--navy); padding: 4px 12px; border-radius: 8px; border: 1px solid #d6deea; margin: 6px 10px 6px 0; }
+
