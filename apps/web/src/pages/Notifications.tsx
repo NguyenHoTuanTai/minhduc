@@ -26,6 +26,7 @@ export function Notifications() {
     if (!n.read) await api('POST', `/admin/notifications/${n.id}/read`).catch(() => {});
     window.dispatchEvent(new Event('notifications-changed'));
     if (n.entityType === 'activity' && n.entityId) nav(`/hoat-dong/${n.entityId}`);
+    else if (n.entityType === 'honor_application' && n.entityId) nav(`/tuyen-duong/ho-so/${n.entityId}`);
     else load();
   }
 

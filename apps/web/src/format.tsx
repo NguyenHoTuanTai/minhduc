@@ -1,5 +1,7 @@
 // Dinh dang thoi gian + nhan trang thai su kien (mau theo chot-giao-dien.md muc 2)
-import type { CheckinState, EventStatus } from './api';
+import type {
+  CheckinState, CriterionReviewStatus, CriterionType, EventStatus, FacultyReviewResult, HonorApplicationStatus,
+} from './api';
 
 export const fmt = (iso: string) =>
   new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
@@ -113,3 +115,53 @@ export function ActivityBadge({ status }: { status: string }) {
 }
 
 export const vnd = (n: number | null) => (n === null ? '—' : `${n.toLocaleString('vi-VN')} đ`);
+
+// ---------- tuyen duong / khen thuong (CN 2.2, 2.3) ----------
+export const HONOR_APP_STATUS: Record<HonorApplicationStatus, [string, string]> = {
+  SUBMITTED: ['Đã nộp', 'info'],
+  UNDER_REVIEW: ['Đang xét duyệt', 'wait'],
+  NEED_SUPPLEMENT: ['Bổ sung thông tin', 'wait'],
+  APPROVED: ['Đạt', 'ok'],
+  REJECTED: ['Chưa đạt', 'err'],
+};
+
+export const CRITERION_REVIEW_STATUS: Record<CriterionReviewStatus, [string, string]> = {
+  PENDING: ['Chờ chấm', 'draft'],
+  PASSED: ['Đạt', 'ok'],
+  FAILED: ['Chưa đạt', 'err'],
+  SUPPLEMENT_REQUIRED: ['Bổ sung thông tin', 'wait'],
+};
+
+export const CRITERION_TYPE_LABEL: Record<CriterionType, string> = {
+  ACHIEVEMENT: 'Thành tích',
+  DOCUMENT: 'Hồ sơ',
+  PARTICIPATION: 'Tham gia hoạt động',
+  OTHER: 'Khác',
+};
+
+export const FACULTY_REVIEW_LABEL: Record<FacultyReviewResult, string> = {
+  RECOMMEND_APPROVE: 'Đề xuất Đạt',
+  NEED_SUPPLEMENT: 'Yêu cầu bổ sung thông tin',
+  RECOMMEND_REJECT: 'Đề xuất Chưa đạt',
+};
+
+export const HONOR_LOG_ACTION: Record<string, string> = {
+  REGISTER: 'Nộp hồ sơ',
+  ADD_ENTRY: 'Khai báo tiêu chí',
+  SUPPLEMENT_ENTRY: 'Cập nhật / bổ sung tiêu chí',
+  UPLOAD_EVIDENCE: 'Tải ảnh minh chứng',
+  REVIEW_CRITERION: 'Chấm tiêu chí',
+  FACULTY_REVIEW: 'Khoa rà soát',
+  UPDATE_CITATION: 'Cập nhật nội dung vinh danh',
+  DECIDE: 'Đoàn trường kết luận',
+};
+
+export function HonorStatusBadge({ status }: { status: HonorApplicationStatus | string }) {
+  const [label, tone] = HONOR_APP_STATUS[status as HonorApplicationStatus] ?? [status, 'draft'];
+  return <span className={`badge ${tone}`}>{label}</span>;
+}
+
+export function CriterionStatusBadge({ status }: { status: CriterionReviewStatus | string }) {
+  const [label, tone] = CRITERION_REVIEW_STATUS[status as CriterionReviewStatus] ?? [status, 'draft'];
+  return <span className={`badge ${tone}`}>{label}</span>;
+}

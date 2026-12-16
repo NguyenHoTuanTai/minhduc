@@ -110,7 +110,7 @@ function refresh(): Promise<boolean> {
 async function send(path: string, init: RequestInit, retry = true): Promise<Response> {
   const headers = new Headers(init.headers);
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-  if (init.body) headers.set('Content-Type', 'application/json');
+  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const res = await fetch(`/api${path}`, { ...init, headers });
   if (res.status === 401 && retry && (await refresh())) return send(path, init, false);
   if (res.status === 401) onSessionLost();
@@ -123,7 +123,13 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
-// anh QR can header Authorization nen tai ve dang blob roi tao object URL
+export async function apiForm<T>(method: 'POST' | 'PUT', path: string, form: FormData): Promise<T> {
+  const res = await send(path, { method, body: form });
+  if (!res.ok) throw await toError(res);
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+// anh QR / minh chung can header Authorization nen tai ve dang blob roi tao object URL
 export async function fetchBlobUrl(path: string): Promise<string> {
   const res = await send(path, {});
   if (!res.ok) throw await toError(res);
@@ -480,4 +486,137 @@ export interface ActivityStats {
   byUnit: ActivityGroup[];
   byCategory: ActivityGroup[];
   byMonth: ActivityGroup[];
+}
+
+// ---------- khen thuong / tuyen duong (CN 2.1, 2.2, 2.3) ----------
+
+export type HonorApplicationStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'NEED_SUPPLEMENT' | 'APPROVED' | 'REJECTED';
+export type CriterionReviewStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'SUPPLEMENT_REQUIRED';
+export type CriterionType = 'ACHIEVEMENT' | 'DOCUMENT' | 'PARTICIPATION' | 'OTHER';
+export type FacultyReviewResult = 'RECOMMEND_APPROVE' | 'RECOMMEND_REJECT' | 'NEED_SUPPLEMENT';
+export type HonorDecision = 'APPROVED' | 'REJECTED' | 'NEED_SUPPLEMENT';
+
+export interface HonorCriterionSummary {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  type: CriterionType;
+  isRequired: boolean;
+  requiresEvidence: boolean;
+  maxFiles: number;
+  sortOrder: number;
+}
+
+export interface HonorSummary {
+  id: string;
+  academicYearId: string;
+  academicYearName: string | null;
+  code: string;
+  title: string;
+  description: string | null;
+  openAt: string;
+  closeAt: string;
+  isLocked: boolean;
+  lockedAt: string | null;
+  criteria: HonorCriterionSummary[];
+}
+
+export interface HonorEvidenceFile {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  logicalPath: string;
+  uploadedByType: 'STUDENT' | 'ADMIN';
+  createdAt: string;
+}
+
+export interface HonorCriterionEntry {
+  id: string;
+  description: string;
+  achievedOn: string;
+  confirmingUnit: string;
+  note: string | null;
+  reviewStatus: CriterionReviewStatus;
+  reviewComment: string | null;
+  reviewedAt: string | null;
+  evidenceFiles: HonorEvidenceFile[];
+}
+
+export interface HonorApplicationCriterionDetail {
+  criterionId: string;
+  code: string;
+  title: string;
+  criterionDescription: string | null;
+  type: CriterionType;
+  isRequired: boolean;
+  requiresEvidence: boolean;
+  maxFiles: number;
+  entry: HonorCriterionEntry | null;
+}
+
+export interface HonorReviewLogItem {
+  id: string;
+  criterionId: string | null;
+  actorType: 'STUDENT' | 'ADMIN';
+  actorName: string | null;
+  action: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface HonorStudentReference {
+  foundInAttendance: boolean;
+  profileLocked: boolean;
+  mergedInto: string | null;
+  attendanceCount: number;
+  totalDrl: number;
+  flagCount: number;
+  flags: Array<{ code: string; count: number }>;
+}
+
+export interface HonorApplicationSummary {
+  id: string;
+  honorId: string;
+  honorCode: string;
+  honorTitle: string;
+  honorLocked: boolean;
+  mssv: string;
+  fullName: string;
+  facultyUnitId: string;
+  facultyName: string | null;
+  status: HonorApplicationStatus;
+  submittedAt: string;
+  facultyReviewedAt: string | null;
+  decidedAt: string | null;
+  citationText: string | null;
+}
+
+export interface HonorApplicationDetail {
+  id: string;
+  honorId: string;
+  honorCode: string;
+  honorTitle: string;
+  academicYearName: string | null;
+  honorLocked: boolean;
+  closeAt: string | null;
+  mssv: string;
+  fullName: string;
+  facultyUnitId: string;
+  facultyName: string | null;
+  status: HonorApplicationStatus;
+  submittedAt: string;
+  facultyReviewedAt: string | null;
+  facultyNote: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  citationText: string | null;
+  hasAccessCode?: boolean;
+  accessCodeLockedUntil?: string | null;
+  studentReference?: HonorStudentReference;
+  criteria: HonorApplicationCriterionDetail[];
+  logs: HonorReviewLogItem[];
 }
