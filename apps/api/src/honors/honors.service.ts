@@ -4,6 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AcademicYear } from '../activities/entities/academic-year.entity';
+import { NotificationsService } from '../activities/notifications.service';
 import { AuditService } from '../audit/audit.service';
 import { CurrentUser } from '../common/current-user';
 import { Page } from '../common/dto/pagination.dto';
@@ -14,9 +15,10 @@ import { Student } from '../public/entities/student.entity';
 import { PublicLookupService } from '../public/public-lookup.service';
 import {
   CreateHonorApplicationDto, CreateHonorDto, CriterionEntryInputDto, DecideApplicationDto,
-  HonorApplicationQuery, ReviewCriterionDto, UpdateHonorDto, UpsertCriterionEntryDto,
+  FacultyReviewDto, HonorApplicationQuery, ReviewCriterionDto, UpdateHonorDto, UpsertCriterionEntryDto,
 } from './dto/honors.dto';
 import { Honor } from './entities/honor.entity';
+import { HonorAccessCode } from './entities/honor-access-code.entity';
 import { HonorApplicationCriterion } from './entities/honor-application-criterion.entity';
 import { HonorApplication } from './entities/honor-application.entity';
 import { HonorCriterion } from './entities/honor-criterion.entity';
@@ -42,6 +44,7 @@ export class HonorsService {
     private readonly audit: AuditService,
     private readonly access: HonorAccessService,
     private readonly files: HonorFilesService,
+    private readonly notify: NotificationsService,
   ) {}
 
   // ---------- CN 2.1: Danh hieu & tieu chi ----------
@@ -226,6 +229,20 @@ export class HonorsService {
           comment: null,
           createdAt: now,
         });
+
+        const recipients = [
+          ...(await this.notify.unitManagers(m, resolvedFaculty)),
+          ...(await this.notify.admins(m)),
+        ];
+        await this.notify.send(
+          m,
+          recipients,
+          opts.actor?.id ?? '',
+          'HONOR_APP_SUBMITTED',
+          `Hồ sơ tuyên dương mới: ${resolvedName} (${mssv}) đăng ký ${honor.title}`,
+          'honor_application',
+          appId,
+        );
       });
     } catch (e) {
       if (isDuplicateError(e)) {
@@ -272,7 +289,8 @@ export class HonorsService {
     const rows = await this.ds.query(
       `SELECT a.id, a.honor_id AS honorId, h.code AS honorCode, h.title AS honorTitle, h.is_locked AS honorLocked,
               a.mssv, a.full_name AS fullName, a.faculty_unit_id AS facultyUnitId, u.name AS facultyName,
-              a.status, a.submitted_at AS submittedAt, a.decided_at AS decidedAt
+              a.status, a.submitted_at AS submittedAt, a.faculty_reviewed_at AS facultyReviewedAt,
+              a.decided_at AS decidedAt, a.citation_text AS citationText
          FROM honor_applications a
          JOIN honors h ON h.id = a.honor_id
          JOIN units u ON u.id = a.faculty_unit_id
@@ -293,7 +311,17 @@ export class HonorsService {
     const app = await this.ds.getRepository(HonorApplication).findOne({ where: { id } });
     if (!app) throw Err.notFound('hồ sơ tuyên dương');
     await this.scope.assertCanAccessUnit(actor, app.facultyUnitId);
-    return this.getApplicationDetail(id);
+    const detail = await this.getApplicationDetail(id);
+    const [studentReference, accessRow] = await Promise.all([
+      this.loadStudentReference(app.mssv),
+      this.ds.getRepository(HonorAccessCode).findOne({ where: { mssv: app.mssv } }),
+    ]);
+    return {
+      ...detail,
+      hasAccessCode: Boolean(accessRow),
+      accessCodeLockedUntil: accessRow?.lockedUntil ?? null,
+      studentReference,
+    };
   }
 
   async getApplicationDetail(id: string) {
@@ -310,7 +338,16 @@ export class HonorsService {
       where: { applicationId: id },
       order: { createdAt: 'ASC' },
     });
-    return this.toApplicationDto(app, logs);
+    const actorIds = [...new Set(logs.map((l) => l.actorId).filter((x): x is string => Boolean(x)))];
+    const actorNames = new Map<string, string>();
+    if (actorIds.length > 0) {
+      const rows = await this.ds.query(
+        `SELECT id, full_name AS fullName FROM admin_users WHERE id IN (${actorIds.map(() => '?').join(',')})`,
+        actorIds,
+      );
+      for (const r of rows) actorNames.set(r.id, r.fullName);
+    }
+    return this.toApplicationDto(app, logs, actorNames);
   }
 
   async listApplicationsByMssv(mssv: string) {
@@ -391,6 +428,22 @@ export class HonorsService {
         comment: null,
         createdAt: now,
       });
+
+      if (!opts.actor && existing?.reviewStatus === 'SUPPLEMENT_REQUIRED') {
+        const recipients = [
+          ...(await this.notify.unitManagers(m, app.facultyUnitId)),
+          ...(await this.notify.admins(m)),
+        ];
+        await this.notify.send(
+          m,
+          recipients,
+          '',
+          'HONOR_SUPPLEMENT_SUBMITTED',
+          `Sinh viên ${app.mssv} đã bổ sung thông tin hồ sơ ${app.honor!.title}`,
+          'honor_application',
+          applicationId,
+        );
+      }
     });
 
     if (opts.actor) {
@@ -479,6 +532,22 @@ export class HonorsService {
         comment: stored.originalName,
         createdAt: now,
       });
+
+      if (!opts.actor && entry!.reviewStatus === 'SUPPLEMENT_REQUIRED') {
+        const recipients = [
+          ...(await this.notify.unitManagers(m, app.facultyUnitId)),
+          ...(await this.notify.admins(m)),
+        ];
+        await this.notify.send(
+          m,
+          recipients,
+          '',
+          'HONOR_SUPPLEMENT_SUBMITTED',
+          `Sinh viên ${app.mssv} đã tải bổ sung ảnh minh chứng cho ${app.honor!.title}`,
+          'honor_application',
+          applicationId,
+        );
+      }
     });
 
     if (opts.actor) {
@@ -621,35 +690,146 @@ export class HonorsService {
         comment: dto.comment ?? null,
         createdAt: now,
       });
+
+      const critRecipients =
+        dto.status === 'SUPPLEMENT_REQUIRED'
+          ? [...(await this.notify.unitManagers(m, app.facultyUnitId)), ...(await this.notify.admins(m))]
+          : actor.role === 'FACULTY_MANAGER'
+            ? await this.notify.admins(m)
+            : await this.notify.unitManagers(m, app.facultyUnitId);
+      const statusLabel = dto.status === 'PASSED' ? 'ĐẠT' : dto.status === 'FAILED' ? 'CHƯA ĐẠT' : 'BỔ SUNG THÔNG TIN';
+      await this.notify.send(
+        m,
+        critRecipients,
+        actor.id,
+        dto.status === 'SUPPLEMENT_REQUIRED' ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_CRITERION_REVIEWED',
+        `Tiêu chí "${criterion.title}" của SV ${app.mssv} được chấm ${statusLabel}`,
+        'honor_application',
+        applicationId,
+      );
     });
 
     await this.audit.log(actor, 'HONOR_CRITERION_REVIEW', 'honor_application_criterion', entry.id, {
       before: { reviewStatus: entry.reviewStatus },
       after: { reviewStatus: dto.status, comment: dto.comment ?? null },
     });
-    return this.getApplicationDetail(applicationId);
+    return this.getApplicationForAdmin(actor, applicationId);
+  }
+
+  async facultyReview(actor: CurrentUser, applicationId: string, dto: FacultyReviewDto) {
+    const now = new Date();
+    const app = await this.ds.getRepository(HonorApplication).findOne({
+      where: { id: applicationId },
+      relations: { honor: true },
+    });
+    if (!app || !app.honor) throw Err.notFound('hồ sơ tuyên dương');
+    await this.scope.assertCanAccessUnit(actor, app.facultyUnitId);
+    if (app.honor.isLocked) throw Err.conflict('HONOR_LOCKED', 'Danh hiệu đã khóa sổ, không thể rà soát.');
+
+    const nextStatus = dto.result === 'NEED_SUPPLEMENT' ? 'NEED_SUPPLEMENT' : 'UNDER_REVIEW';
+    await this.ds.transaction(async (m) => {
+      await m.update(HonorApplication, { id: applicationId }, {
+        status: nextStatus,
+        facultyReviewedAt: now,
+        facultyReviewedBy: actor.id,
+        facultyNote: dto.note ?? null,
+      });
+      await m.insert(HonorReviewLog, {
+        id: randomUUID(),
+        applicationId,
+        criterionId: null,
+        actorType: 'ADMIN',
+        actorId: actor.id,
+        action: 'FACULTY_REVIEW',
+        fromStatus: app.status,
+        toStatus: nextStatus,
+        comment: dto.note ?? dto.result,
+        createdAt: now,
+      });
+      const label =
+        dto.result === 'RECOMMEND_APPROVE'
+          ? 'Đề xuất ĐẠT'
+          : dto.result === 'RECOMMEND_REJECT'
+            ? 'Đề xuất CHƯA ĐẠT'
+            : 'Yêu cầu BỔ SUNG THÔNG TIN';
+      await this.notify.send(
+        m,
+        await this.notify.admins(m),
+        actor.id,
+        'HONOR_FACULTY_REVIEWED',
+        `Khoa đã rà soát hồ sơ SV ${app.mssv} (${app.honor!.title}): ${label}`,
+        'honor_application',
+        applicationId,
+      );
+    });
+
+    await this.audit.log(actor, 'HONOR_FACULTY_REVIEW', 'honor_application', applicationId, {
+      before: { status: app.status },
+      after: { result: dto.result, status: nextStatus, note: dto.note ?? null },
+    });
+    return this.getApplicationForAdmin(actor, applicationId);
+  }
+
+  async updateCitation(actor: CurrentUser, applicationId: string, citationText: string | null) {
+    const now = new Date();
+    const app = await this.ds.getRepository(HonorApplication).findOne({
+      where: { id: applicationId },
+      relations: { honor: true },
+    });
+    if (!app || !app.honor) throw Err.notFound('hồ sơ tuyên dương');
+    if (app.honor.isLocked) throw Err.conflict('HONOR_LOCKED', 'Danh hiệu đã khóa sổ, không thể sửa nội dung vinh danh.');
+
+    await this.ds.transaction(async (m) => {
+      await m.update(HonorApplication, { id: applicationId }, { citationText });
+      await m.insert(HonorReviewLog, {
+        id: randomUUID(),
+        applicationId,
+        criterionId: null,
+        actorType: 'ADMIN',
+        actorId: actor.id,
+        action: 'UPDATE_CITATION',
+        fromStatus: app.status,
+        toStatus: app.status,
+        comment: citationText ? citationText.slice(0, 1000) : null,
+        createdAt: now,
+      });
+    });
+
+    await this.audit.log(actor, 'HONOR_CITATION_UPDATE', 'honor_application', applicationId, {
+      before: { citationText: app.citationText },
+      after: { citationText },
+    });
+    return this.getApplicationForAdmin(actor, applicationId);
   }
 
   async decideApplication(actor: CurrentUser, applicationId: string, dto: DecideApplicationDto) {
     const now = new Date();
     const app = await this.ds.getRepository(HonorApplication).findOne({
       where: { id: applicationId },
-      relations: { honor: { criteria: true }, criteriaEntries: true },
+      relations: { honor: { criteria: true }, criteriaEntries: { evidenceFiles: true } },
     });
     if (!app || !app.honor) throw Err.notFound('hồ sơ tuyên dương');
     if (app.honor.isLocked) throw Err.conflict('HONOR_LOCKED', 'Danh hiệu đã khóa sổ, không thể thay đổi quyết định.');
 
     if (dto.decision === 'APPROVED') {
       const entriesByCrit = new Map((app.criteriaEntries ?? []).map((e) => [e.criterionId, e]));
-      const missingOrFailed = (app.honor.criteria ?? []).filter((c) => {
+      const failedHard = (app.honor.criteria ?? []).filter((c) => {
         if (!c.isRequired) return false;
         const entry = entriesByCrit.get(c.id);
-        return !entry || entry.reviewStatus !== 'PASSED';
+        if (!entry || entry.reviewStatus !== 'PASSED') return true;
+        if (c.requiresEvidence && (!entry.evidenceFiles || entry.evidenceFiles.length === 0)) return true;
+        return false;
       });
-      if (missingOrFailed.length > 0) {
-        throw Err.conflict('REQUIRED_CRITERIA_NOT_PASSED', 'Chưa đạt đủ các tiêu chí bắt buộc để kết luận đạt danh hiệu.');
+      if (failedHard.length > 0) {
+        const names = failedHard.map((c) => c.title).join(', ');
+        throw Err.conflict(
+          'REQUIRED_CRITERIA_NOT_PASSED',
+          `Chưa đạt đủ điều kiện tiêu chí cứng (đạt + có ảnh minh chứng nếu yêu cầu): ${names}.`,
+        );
       }
     }
+
+    const nextCitation = dto.citationText !== undefined ? dto.citationText : app.citationText;
 
     await this.ds.transaction(async (m) => {
       await m.update(HonorApplication, { id: applicationId }, {
@@ -657,6 +837,7 @@ export class HonorsService {
         decidedAt: now,
         decidedBy: actor.id,
         decisionNote: dto.note ?? null,
+        citationText: nextCitation,
       });
       await m.insert(HonorReviewLog, {
         id: randomUUID(),
@@ -670,13 +851,23 @@ export class HonorsService {
         comment: dto.note ?? null,
         createdAt: now,
       });
+      const label = dto.decision === 'APPROVED' ? 'ĐẠT' : dto.decision === 'REJECTED' ? 'CHƯA ĐẠT' : 'BỔ SUNG THÔNG TIN';
+      await this.notify.send(
+        m,
+        await this.notify.unitManagers(m, app.facultyUnitId),
+        actor.id,
+        dto.decision === 'NEED_SUPPLEMENT' ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_DECIDED',
+        `Đoàn trường kết luận hồ sơ SV ${app.mssv} (${app.honor!.title}): ${label}`,
+        'honor_application',
+        applicationId,
+      );
     });
 
     await this.audit.log(actor, 'HONOR_APPLICATION_DECIDE', 'honor_application', applicationId, {
-      before: { status: app.status },
-      after: { status: dto.decision, note: dto.note ?? null },
+      before: { status: app.status, citationText: app.citationText },
+      after: { status: dto.decision, note: dto.note ?? null, citationText: nextCitation },
     });
-    return this.getApplicationDetail(applicationId);
+    return this.getApplicationForAdmin(actor, applicationId);
   }
 
   async reissueAccessCode(actor: CurrentUser, rawMssv: string, reason: string) {
@@ -789,7 +980,38 @@ export class HonorsService {
     };
   }
 
-  toApplicationDto(app: HonorApplication, logs: HonorReviewLog[]) {
+  private async loadStudentReference(mssv: string) {
+    const student = await this.ds.getRepository(Student).findOne({ where: { mssv } });
+    const [summary] = await this.ds.query(
+      `SELECT COUNT(*) AS attendanceCount, COALESCE(SUM(a.drl_awarded), 0) AS totalDrl
+         FROM attendances a
+        WHERE a.voided_at IS NULL AND a.review_status = 'APPROVED'
+          AND (a.mssv = ? OR a.mssv IN (SELECT m.mssv FROM students m WHERE m.merged_into = ?))`,
+      [mssv, mssv],
+    );
+    const flagRows = await this.ds.query(
+      `SELECT f.code AS code, COUNT(*) AS count
+         FROM attendance_flags f
+         JOIN attendances a ON a.id = f.attendance_id
+        WHERE a.voided_at IS NULL
+          AND (a.mssv = ? OR a.mssv IN (SELECT m.mssv FROM students m WHERE m.merged_into = ?))
+        GROUP BY f.code
+        ORDER BY count DESC, f.code ASC`,
+      [mssv, mssv],
+    );
+    const flags = flagRows.map((r: any) => ({ code: String(r.code), count: Number(r.count) }));
+    return {
+      foundInAttendance: Boolean(student),
+      profileLocked: Boolean(student?.profileLocked),
+      mergedInto: student?.mergedInto ?? null,
+      attendanceCount: Number(summary?.attendanceCount ?? 0),
+      totalDrl: Number(summary?.totalDrl ?? 0),
+      flagCount: flags.reduce((sum: number, f: { count: number }) => sum + f.count, 0),
+      flags,
+    };
+  }
+
+  toApplicationDto(app: HonorApplication, logs: HonorReviewLog[], actorNames = new Map<string, string>()) {
     const entriesMap = new Map((app.criteriaEntries ?? []).map((e) => [e.criterionId, e]));
     const criteria = [...(app.honor?.criteria ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
     return {
@@ -806,8 +1028,11 @@ export class HonorsService {
       facultyName: app.faculty?.name ?? null,
       status: app.status,
       submittedAt: app.submittedAt,
+      facultyReviewedAt: app.facultyReviewedAt,
+      facultyNote: app.facultyNote,
       decidedAt: app.decidedAt,
       decisionNote: app.decisionNote,
+      citationText: app.citationText,
       criteria: criteria.map((c) => {
         const entry = entriesMap.get(c.id);
         return {
@@ -838,6 +1063,7 @@ export class HonorsService {
         id: l.id,
         criterionId: l.criterionId,
         actorType: l.actorType,
+        actorName: l.actorId ? (actorNames.get(l.actorId) ?? null) : null,
         action: l.action,
         fromStatus: l.fromStatus,
         toStatus: l.toStatus,

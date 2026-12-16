@@ -42,6 +42,7 @@ import { AddAttendance1793600000000 } from './migrations/1793600000000-add-atten
 import { AddAppeals1793700000000 } from './migrations/1793700000000-add-appeals';
 import { StudentProfileLock1793900000000 } from './migrations/1793900000000-student-profile-lock';
 import { AddHonors1794000000000 } from './migrations/1794000000000-add-honors';
+import { HonorReviewFields1794100000000 } from './migrations/1794100000000-honor-review-fields';
 
 export const ENTITIES = [
   Unit, AdminUser, RefreshToken, SystemSetting, AuditLog, Event, EventQrToken, EventFacultyView,
@@ -53,7 +54,7 @@ export const ENTITIES = [
 export const MIGRATIONS = [
   InitSchema1793495899423, AddEvents1793500640024, AddEventFacultyView1793501916085, EventFacultyViewMode1793502499621,
   AddAttendance1793600000000, AddAppeals1793700000000, AddActivities1793800000000, StudentProfileLock1793900000000,
-  AddHonors1794000000000,
+  AddHonors1794000000000, HonorReviewFields1794100000000,
 ];
 
 export function buildDbOptions(env: AppEnv): DataSourceOptions {
