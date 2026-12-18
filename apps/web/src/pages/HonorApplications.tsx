@@ -1,4 +1,4 @@
-// Danh sach ho so tuyen duong (CN 2.2, 2.3): loc theo danh hieu, khoa, trang thai, tim MSSV/ho ten va mo chi tiet xet duyet.
+// Danh sach ho so tuyen duong (CN 2.2, 2.3): loc theo danh hieu, khoa, trang thai, tim MSSV/ho ten/lop va mo chi tiet xet duyet.
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -9,20 +9,20 @@ import { Pagination } from '../components/Pagination';
 import { fmt, HONOR_APP_STATUS, HonorStatusBadge } from '../format';
 
 const PAGE_SIZE = 20;
-const STATUS_KEYS = ['SUBMITTED', 'UNDER_REVIEW', 'NEED_SUPPLEMENT', 'APPROVED', 'REJECTED'] as const;
+const STATUS_KEYS = ['DRAFT', 'SUBMITTED', 'FACULTY_REVIEWED', 'NEEDS_INFO', 'APPROVED', 'REJECTED'] as const;
 
 export function HonorApplications() {
   const { user } = useAuth();
   const isSchool = user?.role === 'SCHOOL_ADMIN';
   const [params, setParams] = useSearchParams();
-  const honorId = params.get('honorId') ?? '';
+  const titleId = params.get('titleId') ?? '';
   const facultyUnitId = params.get('facultyUnitId') ?? '';
   const status = params.get('status') ?? '';
   const q = params.get('q') ?? '';
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
 
   const [search, setSearch] = useState(q);
-  const [honors, setHonors] = useState<HonorSummary[]>([]);
+  const [titles, setTitles] = useState<HonorSummary[]>([]);
   const [faculties, setFaculties] = useState<Unit[]>([]);
   const [data, setData] = useState<Page<HonorApplicationSummary> | null>(null);
   const [error, setError] = useState('');
@@ -44,7 +44,7 @@ export function HonorApplications() {
   }, [search]);
 
   const loadMeta = useCallback(() => {
-    api<HonorSummary[]>('GET', '/admin/honors').then(setHonors).catch(() => {});
+    api<HonorSummary[]>('GET', '/admin/honors').then(setTitles).catch(() => {});
     if (isSchool) {
       api<Page<Unit>>('GET', '/admin/units?limit=100')
         .then((p) => setFaculties(p.items.filter((u) => u.type === 'FACULTY')))
@@ -54,24 +54,24 @@ export function HonorApplications() {
 
   const loadList = useCallback(() => {
     setError('');
-    const query = qs({ honorId, facultyUnitId, status, q, page, limit: PAGE_SIZE });
+    const query = qs({ titleId, facultyUnitId, status, q, page, limit: PAGE_SIZE });
     api<Page<HonorApplicationSummary>>('GET', `/admin/honors/applications${query}`)
       .then(setData)
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Không tải được danh sách hồ sơ tuyên dương.'));
-  }, [honorId, facultyUnitId, status, q, page]);
+  }, [titleId, facultyUnitId, status, q, page]);
 
   useEffect(() => { loadMeta(); }, [loadMeta]);
   useEffect(() => { loadList(); }, [loadList]);
 
-  const selectedHonor = honors.find((h) => h.id === honorId) ?? null;
+  const selectedTitle = titles.find((h) => h.id === titleId) ?? null;
 
-  async function toggleHonorLock(h: HonorSummary) {
+  async function toggleTitleLock(h: HonorSummary) {
     setBusyLock(true);
     setError('');
     setNotice('');
     try {
       await api('POST', `/admin/honors/${h.id}/${h.isLocked ? 'unlock' : 'lock'}`);
-      setNotice(h.isLocked ? `Đã mở khóa sổ danh hiệu "${h.title}".` : `Đã khóa sổ danh hiệu "${h.title}".`);
+      setNotice(h.isLocked ? `Đã mở khóa sổ danh hiệu "${h.name}".` : `Đã khóa sổ danh hiệu "${h.name}".`);
       loadMeta();
       loadList();
     } catch (e) {
@@ -104,10 +104,12 @@ export function HonorApplications() {
       <div className="filters">
         <label className="field">
           <span>Danh hiệu</span>
-          <select value={honorId} onChange={(e) => setParam({ honorId: e.target.value })}>
+          <select value={titleId} onChange={(e) => setParam({ titleId: e.target.value })}>
             <option value="">Tất cả danh hiệu</option>
-            {honors.map((h) => (
-              <option key={h.id} value={h.id}>{h.code} · {h.title}{h.isLocked ? ' (đã khóa)' : ''}</option>
+            {titles.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.academicYearName ? `[${h.academicYearName}] ` : ''}{h.code} · {h.name}{h.isLocked ? ' (đã khóa)' : ''}
+              </option>
             ))}
           </select>
         </label>
@@ -128,21 +130,23 @@ export function HonorApplications() {
           </label>
         )}
         <label className="field">
-          <span>Tìm MSSV hoặc họ tên</span>
-          <input type="search" placeholder="Nhập MSSV hoặc tên sinh viên" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <span>Tìm MSSV, họ tên hoặc lớp</span>
+          <input type="search" placeholder="Nhập MSSV, tên SV hoặc lớp" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
       </div>
 
-      {selectedHonor && (
+      {selectedTitle && (
         <div className="notice row" style={{ justifyContent: 'space-between' }}>
           <span>
-            <b>{selectedHonor.code} · {selectedHonor.title}</b> · Tiếp nhận: {fmt(selectedHonor.openAt)} – {fmt(selectedHonor.closeAt)} ·{' '}
-            {selectedHonor.criteria.length} tiêu chí
-            {selectedHonor.isLocked && <> · <span className="badge err">Đã khóa sổ</span></>}
+            <b>{selectedTitle.code} · {selectedTitle.name}</b>
+            {selectedTitle.academicYearName ? ` · Năm học ${selectedTitle.academicYearName}` : ''}
+            {selectedTitle.submissionCloseAt ? ` · Hạn nộp ${fmt(selectedTitle.submissionCloseAt)}` : ''}
+            {' '}· {selectedTitle.criteria.length} tiêu chí
+            {selectedTitle.isLocked && <> · <span className="badge err">Đã khóa sổ</span></>}
           </span>
           {isSchool && (
-            <button type="button" className="btn" disabled={busyLock} onClick={() => toggleHonorLock(selectedHonor)}>
-              {selectedHonor.isLocked ? 'Mở khóa sổ' : 'Khóa sổ danh hiệu'}
+            <button type="button" className="btn" disabled={busyLock} onClick={() => toggleTitleLock(selectedTitle)}>
+              {selectedTitle.isLocked ? 'Mở khóa sổ' : 'Khóa sổ danh hiệu'}
             </button>
           )}
         </div>
@@ -155,7 +159,7 @@ export function HonorApplications() {
         {!data && !error && <p>Đang tải…</p>}
         {data && data.items.length === 0 && (
           <p className="sub" style={{ margin: 0 }}>
-            {honorId || facultyUnitId || status || q ? 'Không tìm thấy hồ sơ nào khớp bộ lọc.' : 'Chưa có hồ sơ tuyên dương nào được nộp.'}
+            {titleId || facultyUnitId || status || q ? 'Không tìm thấy hồ sơ nào khớp bộ lọc.' : 'Chưa có hồ sơ tuyên dương nào được nộp.'}
           </p>
         )}
         {data && data.items.length > 0 && (
@@ -163,11 +167,11 @@ export function HonorApplications() {
             <thead>
               <tr>
                 <th>MSSV</th>
-                <th>Họ tên</th>
+                <th>Họ tên &amp; Lớp</th>
                 <th>Khoa</th>
                 <th>Danh hiệu</th>
                 <th>Nộp lúc</th>
-                <th>Khoa rà soát</th>
+                <th>Cập nhật duyệt</th>
                 <th>Trạng thái</th>
                 <th></th>
               </tr>
@@ -178,16 +182,19 @@ export function HonorApplications() {
                   <td className="mono"><Link to={`/tuyen-duong/ho-so/${r.id}`}>{r.mssv}</Link></td>
                   <td>
                     <Link to={`/tuyen-duong/ho-so/${r.id}`}><b>{r.fullName}</b></Link>
-                    {r.citationText && <small className="hint" style={{ marginTop: 2 }}>Đã soạn nội dung vinh danh</small>}
+                    <small className="hint" style={{ marginTop: 2 }}>
+                      Lớp {r.className}{r.honorHighlight ? ' · Đã soạn nội dung vinh danh' : ''}
+                    </small>
                   </td>
                   <td>{r.facultyName ?? '—'}</td>
                   <td>
-                    <span className="mono">{r.honorCode}</span> · {r.honorTitle}
-                    {r.honorLocked && <> <span className="badge draft">Đã khóa</span></>}
+                    <span className="mono">{r.titleCode}</span> · {r.titleName}
+                    {r.academicYearName && <small className="hint" style={{ marginTop: 2 }}>{r.academicYearName}</small>}
+                    {r.isLocked && <> <span className="badge draft">Đã khóa</span></>}
                   </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{fmt(r.submittedAt)}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{r.submittedAt ? fmt(r.submittedAt) : <span className="sub">Chưa nộp</span>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {r.facultyReviewedAt ? fmt(r.facultyReviewedAt) : <span className="sub">Chưa rà soát</span>}
+                    {r.reviewedAt ? fmt(r.reviewedAt) : <span className="sub">Chưa duyệt</span>}
                   </td>
                   <td><HonorStatusBadge status={r.status} /></td>
                   <td style={{ whiteSpace: 'nowrap' }}>

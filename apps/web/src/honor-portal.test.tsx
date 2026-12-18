@@ -1,68 +1,66 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PublicHonor, PublicHonorApplication } from './publicApi';
+import type { PublicHonorApplication, PublicHonorTitle } from './publicApi';
 
 vi.mock('./auth', () => ({ useAuth: () => ({ user: null, loading: false, setUser: vi.fn() }) }));
 
 const apiCalls: Array<[string, ...unknown[]]> = [];
 
-const openHonors: PublicHonor[] = [
+const openTitles: PublicHonorTitle[] = [
   {
     id: 'h1',
     academicYearId: 'y1',
-    academicYearName: '2026-2027',
+    academicYearName: '2025-2026',
     code: 'SV5T',
-    title: 'Sinh viên 5 Tốt',
+    name: 'Sinh viên 5 Tốt',
     description: 'Danh hiệu cấp trường',
-    openAt: '2026-10-01T00:00:00Z',
-    closeAt: '2026-12-30T16:59:59Z',
+    submissionOpenAt: '2026-10-01T00:00:00Z',
+    submissionCloseAt: '2026-12-30T16:59:59Z',
+    reviewCloseAt: null,
     isLocked: false,
     criteria: [
       {
         id: 'c1',
-        code: 'HOC_TOT',
-        title: 'Học tập tốt',
-        description: 'GPA >= 3.2',
-        type: 'ACHIEVEMENT',
-        isRequired: true,
-        requiresEvidence: true,
-        maxFiles: 5,
         sortOrder: 1,
+        name: 'Học tập tốt',
+        description: 'GPA >= 3.2',
+        isRequired: true,
+        isHard: true,
+        maxFiles: 5,
       },
       {
         id: 'c2',
-        code: 'TINH_NGUYEN',
-        title: 'Tình nguyện tốt',
-        description: 'Ít nhất 3 ngày tình nguyện',
-        type: 'PARTICIPATION',
-        isRequired: false,
-        requiresEvidence: false,
-        maxFiles: 5,
         sortOrder: 2,
+        name: 'Tình nguyện tốt',
+        description: 'Ít nhất 3 ngày tình nguyện',
+        isRequired: false,
+        isHard: false,
+        maxFiles: 3,
       },
     ],
   },
 ];
 
 let lookupResult: PublicHonorApplication[] = [];
-let applyReply = async () => ({
+const applyReply = async () => ({
   application: {
     id: 'app1',
-    honorId: 'h1',
-    honorCode: 'SV5T',
-    honorTitle: 'Sinh viên 5 Tốt',
-    academicYearName: '2026-2027',
-    honorLocked: false,
-    closeAt: '2026-12-30T16:59:59Z',
+    titleId: 'h1',
+    titleCode: 'SV5T',
+    titleName: 'Sinh viên 5 Tốt',
+    academicYearName: '2025-2026',
+    isLocked: false,
+    submissionCloseAt: '2026-12-30T16:59:59Z',
     mssv: '24211TM1152',
     fullName: 'Nguyễn Hồ Tuấn Tài',
+    className: 'CD24TT1',
     facultyUnitId: 'f1',
     facultyName: 'Khoa CNTT',
     status: 'SUBMITTED' as const,
     submittedAt: '2026-12-15T03:00:00Z',
-    decidedAt: null,
+    reviewedAt: null,
     decisionNote: null,
     criteria: [],
   },
@@ -74,7 +72,7 @@ vi.mock('./publicApi', async (orig) => ({
   ...(await orig<typeof import('./publicApi')>()),
   listOpenHonors: () => {
     apiCalls.push(['listOpenHonors']);
-    return Promise.resolve(openHonors);
+    return Promise.resolve(openTitles);
   },
   loadFaculties: () => {
     apiCalls.push(['loadFaculties']);
@@ -108,7 +106,7 @@ const { compressEvidenceImage } = await import('./utils/imageCompress');
 const { HonorPublicPortal } = await import('./pages/HonorPublicPortal');
 const { Login } = await import('./pages/Login');
 
-describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
+describe('Cong Sinh vien Tuyen duong - Schema M1 (/nop-ho-so-tuyen-duong)', () => {
   beforeEach(() => {
     apiCalls.length = 0;
     lookupResult = [];
@@ -124,10 +122,11 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
 
     await user.type(screen.getByPlaceholderText('Ví dụ: 24211TM1152'), '24211tm1152');
     await user.type(screen.getByLabelText('Họ và tên'), 'Nguyễn Hồ Tuấn Tài');
+    await user.type(screen.getByLabelText('Lớp'), 'CD24TT1');
     await user.selectOptions(screen.getByLabelText('Khoa'), 'f1');
 
     await user.type(screen.getByPlaceholderText('Nêu thành tích, điểm số hoặc hoạt động cụ thể…'), 'GPA 3.85/4.0');
-    fireEvent.change(screen.getByLabelText('Ngày đạt thành tích *'), { target: { value: '2026-11-10' } });
+    await user.type(screen.getByLabelText('Thời gian đạt thành tích *'), 'Học kỳ 1 2025-2026');
     await user.type(screen.getByPlaceholderText('Ví dụ: Phòng Đào tạo, Đoàn khoa CNTT…'), 'Phòng Đào tạo');
 
     const smallPng = new File([new Uint8Array(1024)], 'bang-diem.png', { type: 'image/png' });
@@ -138,19 +137,20 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
     lookupResult = [
       {
         id: 'app1',
-        honorId: 'h1',
-        honorCode: 'SV5T',
-        honorTitle: 'Sinh viên 5 Tốt',
-        academicYearName: '2026-2027',
-        honorLocked: false,
-        closeAt: '2026-12-30T16:59:59Z',
+        titleId: 'h1',
+        titleCode: 'SV5T',
+        titleName: 'Sinh viên 5 Tốt',
+        academicYearName: '2025-2026',
+        isLocked: false,
+        submissionCloseAt: '2026-12-30T16:59:59Z',
         mssv: '24211TM1152',
         fullName: 'Nguyễn Hồ Tuấn Tài',
+        className: 'CD24TT1',
         facultyUnitId: 'f1',
         facultyName: 'Khoa Công nghệ thông tin',
         status: 'SUBMITTED',
         submittedAt: '2026-12-15T03:00:00Z',
-        decidedAt: null,
+        reviewedAt: null,
         decisionNote: null,
         criteria: [],
       },
@@ -168,45 +168,45 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
     });
   });
 
-  it('tab Tra cuu & Bo sung: hien nhan xet tung tieu chi, gui bo sung khi o trang thai BO SUNG THONG TIN, chan sua khi khoa so', async () => {
+  it('tab Tra cuu & Bo sung: hien nhan xet tung tieu chi, gui bo sung khi o trang thai NEEDS_INFO, chan sua khi khoa so', async () => {
     const user = userEvent.setup();
     lookupResult = [
       {
         id: 'app1',
-        honorId: 'h1',
-        honorCode: 'SV5T',
-        honorTitle: 'Sinh viên 5 Tốt',
-        academicYearName: '2026-2027',
-        honorLocked: false,
-        closeAt: '2026-12-30T16:59:59Z',
+        titleId: 'h1',
+        titleCode: 'SV5T',
+        titleName: 'Sinh viên 5 Tốt',
+        academicYearName: '2025-2026',
+        isLocked: false,
+        submissionCloseAt: '2026-12-30T16:59:59Z',
         mssv: '24211TM1152',
         fullName: 'Nguyễn Hồ Tuấn Tài',
+        className: 'CD24TT1',
         facultyUnitId: 'f1',
         facultyName: 'Khoa Công nghệ thông tin',
-        status: 'NEED_SUPPLEMENT',
+        status: 'NEEDS_INFO',
         submittedAt: '2026-12-15T03:00:00Z',
-        decidedAt: null,
+        reviewedAt: null,
         decisionNote: null,
         criteria: [
           {
             criterionId: 'c1',
-            code: 'HOC_TOT',
-            title: 'Học tập tốt',
-            criterionDescription: null,
-            type: 'ACHIEVEMENT',
+            sortOrder: 1,
+            name: 'Học tập tốt',
+            description: null,
             isRequired: true,
-            requiresEvidence: true,
+            isHard: true,
             maxFiles: 5,
             entry: {
               id: 'e1',
-              description: 'GPA 3.85',
-              achievedOn: '2026-11-10',
+              content: 'GPA 3.85',
+              achievedPeriod: 'Học kỳ 1 2025-2026',
               confirmingUnit: 'Phòng Đào tạo',
               note: null,
-              reviewStatus: 'SUPPLEMENT_REQUIRED',
-              reviewComment: 'Cần bổ sung ảnh rõ con dấu xác nhận',
+              reviewStatus: 'NEEDS_INFO',
+              reviewNote: 'Cần bổ sung ảnh rõ con dấu xác nhận',
               reviewedAt: '2026-12-15T04:00:00Z',
-              evidenceFiles: [
+              evidences: [
                 { id: 'f-old', originalName: 'cu.jpg', mimeType: 'image/jpeg', sizeBytes: 10240, createdAt: '2026-12-15T03:00:00Z' },
               ],
             },
@@ -239,7 +239,7 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
     });
 
     // Kiem tra khoa so: khong con nut bo sung
-    lookupResult = [{ ...lookupResult[0], honorLocked: true }];
+    lookupResult = [{ ...lookupResult[0], isLocked: true }];
     await user.click(screen.getByRole('button', { name: 'Tra cứu hồ sơ' }));
     expect(await screen.findByText(/Danh hiệu đã khóa sổ/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Lưu bổ sung' })).toBeNull();
@@ -249,7 +249,6 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
     const bigBuf = new Uint8Array(700 * 1024);
     const bigFile = new File([bigBuf], 'tai-lieu-lon.jpg', { type: 'image/jpeg' });
 
-    // Gia lap decode + canvas nen thanh cong xuong 180KB
     (globalThis as any).createImageBitmap = vi.fn().mockResolvedValue({ width: 2400, height: 1800, close: vi.fn() });
     const fakeCtx = { fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn() };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(fakeCtx as any);
@@ -261,7 +260,6 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
     expect(ok.wasCompressed).toBe(true);
     expect(ok.compressedBytes).toBeLessThanOrEqual(500 * 1024);
 
-    // Gia lap anh van > 500KB o moi muc nen -> tu choi
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => {
       cb(new Blob([new Uint8Array(600 * 1024)], { type: 'image/jpeg' }));
     });
@@ -273,19 +271,20 @@ describe('Cong Sinh vien Tuyen duong (/nop-ho-so-tuyen-duong)', () => {
     lookupResult = [
       {
         id: 'app-stu',
-        honorId: 'h1',
-        honorCode: 'SV5T',
-        honorTitle: 'Sinh viên 5 Tốt',
-        academicYearName: '2026-2027',
-        honorLocked: false,
-        closeAt: '2026-12-30T16:59:59Z',
+        titleId: 'h1',
+        titleCode: 'SV5T',
+        titleName: 'Sinh viên 5 Tốt',
+        academicYearName: '2025-2026',
+        isLocked: false,
+        submissionCloseAt: '2026-12-30T16:59:59Z',
         mssv: '24211TM1152',
         fullName: 'Nguyễn Hồ Tuấn Tài',
+        className: 'CD24TT1',
         facultyUnitId: 'f1',
         facultyName: 'Khoa Công nghệ thông tin',
         status: 'SUBMITTED',
         submittedAt: '2026-12-15T03:00:00Z',
-        decidedAt: null,
+        reviewedAt: null,
         decisionNote: null,
         criteria: [],
       },

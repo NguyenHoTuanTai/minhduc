@@ -1,4 +1,4 @@
-// API quan tri danh hieu, dang ky ho so, minh chung va xet duyet (CN 2.1, 2.2, 2.3)
+// API quan tri danh hieu, dang ky ho so, minh chung va xet duyet (M1 10 bang honor_*)
 import {
   Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query,
   Res, UploadedFile, UseInterceptors,
@@ -10,8 +10,8 @@ import { CurrentUser, Roles } from '../common/decorators';
 import { ReasonDto } from '../common/dto/reason.dto';
 import { Err } from '../common/errors';
 import {
-  CreateHonorApplicationDto, CreateHonorDto, DecideApplicationDto, FacultyReviewDto, HonorApplicationQuery,
-  ReviewCriterionDto, UpdateCitationDto, UpdateHonorDto, UpsertCriterionEntryDto,
+  CreateHonorApplicationDto, CreateHonorTitleDto, DecideApplicationDto, FacultyReviewDto,
+  HonorApplicationQuery, ReviewCriterionDto, UpdateHighlightDto, UpdateHonorTitleDto, UpsertCriterionEntryDto,
 } from './dto/honors.dto';
 import { HonorsService, UploadedImageInput } from './honors.service';
 
@@ -122,13 +122,13 @@ export class HonorsAdminController {
   }
 
   @Roles('SCHOOL_ADMIN')
-  @Patch('applications/:id/citation')
-  updateCitation(
+  @Patch('applications/:id/highlight')
+  updateHighlight(
     @CurrentUser() u: CurrentUserType,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateCitationDto,
+    @Body() dto: UpdateHighlightDto,
   ) {
-    return this.honors.updateCitation(u, id, dto.citationText ?? null);
+    return this.honors.updateHighlight(u, id, dto.honorHighlight ?? null);
   }
 
   @Roles('SCHOOL_ADMIN')
@@ -152,38 +152,38 @@ export class HonorsAdminController {
   // ---------- Danh hieu & tieu chi (CN 2.1) ----------
 
   @Get()
-  listHonors() {
-    return this.honors.listHonors(false);
+  listTitles() {
+    return this.honors.listTitles(false);
   }
 
   @Get(':id')
-  getHonor(@Param('id', ParseUUIDPipe) id: string) {
-    return this.honors.getHonor(id);
+  getTitle(@Param('id', ParseUUIDPipe) id: string) {
+    return this.honors.getTitle(id);
   }
 
   @Roles('SCHOOL_ADMIN')
   @Post()
-  createHonor(@CurrentUser() u: CurrentUserType, @Body() dto: CreateHonorDto) {
-    return this.honors.createHonor(u, dto);
+  createTitle(@CurrentUser() u: CurrentUserType, @Body() dto: CreateHonorTitleDto) {
+    return this.honors.createTitle(u, dto);
   }
 
   @Roles('SCHOOL_ADMIN')
   @Patch(':id')
-  updateHonor(@CurrentUser() u: CurrentUserType, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHonorDto) {
-    return this.honors.updateHonor(u, id, dto);
+  updateTitle(@CurrentUser() u: CurrentUserType, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateHonorTitleDto) {
+    return this.honors.updateTitle(u, id, dto);
   }
 
   @Roles('SCHOOL_ADMIN')
   @Post(':id/lock')
   @HttpCode(200)
-  lockHonor(@CurrentUser() u: CurrentUserType, @Param('id', ParseUUIDPipe) id: string) {
-    return this.honors.setHonorLock(u, id, true);
+  lockTitle(@CurrentUser() u: CurrentUserType, @Param('id', ParseUUIDPipe) id: string) {
+    return this.honors.setTitleLock(u, id, true);
   }
 
   @Roles('SCHOOL_ADMIN')
   @Post(':id/unlock')
   @HttpCode(200)
-  unlockHonor(@CurrentUser() u: CurrentUserType, @Param('id', ParseUUIDPipe) id: string) {
-    return this.honors.setHonorLock(u, id, false);
+  unlockTitle(@CurrentUser() u: CurrentUserType, @Param('id', ParseUUIDPipe) id: string) {
+    return this.honors.setTitleLock(u, id, false);
   }
 }

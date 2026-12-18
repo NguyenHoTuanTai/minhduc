@@ -1,9 +1,9 @@
-// Dich vu cong khai cho sinh vien nop va tra cuu ho so tuyen duong - loc rieng tu, chong do ma
+// Dich vu cong khai cho sinh vien nop va tra cuu ho so tuyen duong - khop schema M1 10 bang
 import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
 import { appError } from '../common/errors';
 import { HonorAccessService } from '../honors/honor-access.service';
-import { HonorsService, UploadedImageInput } from '../honors/honors.service';
+import { HonorApplicationDetailDto, HonorsService, UploadedImageInput } from '../honors/honors.service';
 import {
   PublicEvidenceAuthBodyDto, PublicHonorApplyDto, PublicHonorLookupDto, PublicSupplementCriterionDto,
 } from './dto/public-honors.dto';
@@ -21,7 +21,7 @@ export class PublicHonorsService {
   ) {}
 
   listOpenHonors() {
-    return this.honors.listHonors(true);
+    return this.honors.listTitles(true);
   }
 
   async apply(dto: PublicHonorApplyDto) {
@@ -40,9 +40,10 @@ export class PublicHonorsService {
 
     const res = await this.honors.registerApplication(
       {
-        honorId: dto.honorId,
+        titleId: dto.titleId,
         mssv,
         fullName: dto.fullName,
+        className: dto.className,
         facultyUnitId: dto.facultyUnitId,
         criteria: dto.criteria,
       },
@@ -73,8 +74,8 @@ export class PublicHonorsService {
       applicationId,
       criterionId,
       {
-        description: dto.description,
-        achievedOn: dto.achievedOn,
+        content: dto.content,
+        achievedPeriod: dto.achievedPeriod,
         confirmingUnit: dto.confirmingUnit,
         note: dto.note,
       },
@@ -92,11 +93,11 @@ export class PublicHonorsService {
   ) {
     const mssv = await this.authenticateFromReq(req, body);
     const fallbackEntry =
-      body.description && body.achievedOn && body.confirmingUnit
+      body.content && body.achievedPeriod && body.confirmingUnit
         ? {
             criterionId,
-            description: body.description,
-            achievedOn: body.achievedOn,
+            content: body.content,
+            achievedPeriod: body.achievedPeriod,
             confirmingUnit: body.confirmingUnit,
             note: body.note,
           }
@@ -114,9 +115,9 @@ export class PublicHonorsService {
     };
   }
 
-  async replaceEvidence(req: Request, fileId: string, body: PublicEvidenceAuthBodyDto, file: UploadedImageInput) {
+  async replaceEvidence(req: Request, evidenceId: string, body: PublicEvidenceAuthBodyDto, file: UploadedImageInput) {
     const mssv = await this.authenticateFromReq(req, body);
-    const stored = await this.honors.replaceEvidence(fileId, file, { actor: null, mssvScope: mssv });
+    const stored = await this.honors.replaceEvidence(evidenceId, file, { actor: null, mssvScope: mssv });
     return {
       id: stored.id,
       originalName: stored.originalName,
@@ -125,14 +126,14 @@ export class PublicHonorsService {
     };
   }
 
-  async deleteEvidence(req: Request, fileId: string, body?: PublicEvidenceAuthBodyDto) {
+  async deleteEvidence(req: Request, evidenceId: string, body?: PublicEvidenceAuthBodyDto) {
     const mssv = await this.authenticateFromReq(req, body);
-    await this.honors.deleteEvidence(fileId, { actor: null, mssvScope: mssv });
+    await this.honors.deleteEvidence(evidenceId, { actor: null, mssvScope: mssv });
   }
 
-  async readEvidence(req: Request, fileId: string) {
+  async readEvidence(req: Request, evidenceId: string) {
     const mssv = await this.authenticateFromReq(req);
-    return this.honors.readEvidence(fileId, { actor: null, mssvScope: mssv });
+    return this.honors.readEvidence(evidenceId, { actor: null, mssvScope: mssv });
   }
 
   private async authenticateFromReq(req: Request, body?: PublicEvidenceAuthBodyDto): Promise<string> {
@@ -147,43 +148,43 @@ export class PublicHonorsService {
   }
 
   // [BM] Khong tra email, SDT, duong dan noi bo hay thong tin can bo xet duyet
-  private toPublicApplication(app: ReturnType<HonorsService['toApplicationDto']>) {
+  private toPublicApplication(app: HonorApplicationDetailDto) {
     return {
       id: app.id,
-      honorId: app.honorId,
-      honorCode: app.honorCode,
-      honorTitle: app.honorTitle,
+      titleId: app.titleId,
+      titleCode: app.titleCode,
+      titleName: app.titleName,
       academicYearName: app.academicYearName,
-      honorLocked: app.honorLocked,
-      closeAt: app.closeAt,
+      isLocked: app.isLocked,
+      submissionCloseAt: app.submissionCloseAt,
       mssv: app.mssv,
       fullName: app.fullName,
+      className: app.className,
       facultyUnitId: app.facultyUnitId,
       facultyName: app.facultyName,
       status: app.status,
       submittedAt: app.submittedAt,
-      decidedAt: app.decidedAt,
+      reviewedAt: app.reviewedAt,
       decisionNote: app.decisionNote,
       criteria: app.criteria.map((c) => ({
         criterionId: c.criterionId,
-        code: c.code,
-        title: c.title,
-        criterionDescription: c.criterionDescription,
-        type: c.type,
+        sortOrder: c.sortOrder,
+        name: c.name,
+        description: c.description,
         isRequired: c.isRequired,
-        requiresEvidence: c.requiresEvidence,
+        isHard: c.isHard,
         maxFiles: c.maxFiles,
         entry: c.entry
           ? {
               id: c.entry.id,
-              description: c.entry.description,
-              achievedOn: c.entry.achievedOn,
+              content: c.entry.content,
+              achievedPeriod: c.entry.achievedPeriod,
               confirmingUnit: c.entry.confirmingUnit,
               note: c.entry.note,
               reviewStatus: c.entry.reviewStatus,
-              reviewComment: c.entry.reviewComment,
+              reviewNote: c.entry.reviewNote,
               reviewedAt: c.entry.reviewedAt,
-              evidenceFiles: c.entry.evidenceFiles.map((f) => ({
+              evidences: c.entry.evidences.map((f) => ({
                 id: f.id,
                 originalName: f.originalName,
                 mimeType: f.mimeType,

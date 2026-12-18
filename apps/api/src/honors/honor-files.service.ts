@@ -1,11 +1,9 @@
-// Luu tru va kiem tra anh minh chung (<= 500KB, kiem magic bytes, logical_path theo MSSV/nam-hoc/danh-hieu/tieu-chi)
-import { Inject, Injectable } from '@nestjs/common';
+// Kiem tra anh minh chung (<= 500KB, magic bytes JPEG/PNG/WebP) va luu nhi phan vao bang honor_files (tuong thich read_only Docker)
+import { Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'crypto';
-import { promises as fs } from 'fs';
-import { dirname, resolve, sep } from 'path';
+import { EntityManager } from 'typeorm';
 import { Err } from '../common/errors';
-import { APP_ENV } from '../config/app-config.module';
-import { AppEnv } from '../config/env';
+import { HonorFile } from './entities';
 import { MAX_EVIDENCE_BYTES } from './honors.constants';
 
 export interface DetectedImage {
@@ -13,7 +11,7 @@ export interface DetectedImage {
   ext: 'jpg' | 'png' | 'webp';
 }
 
-export interface StoredEvidenceFile {
+export interface StoredHonorFileMeta {
   id: string;
   originalName: string;
   mimeType: string;
@@ -24,23 +22,12 @@ export interface StoredEvidenceFile {
 
 @Injectable()
 export class HonorFilesService {
-  constructor(@Inject(APP_ENV) private readonly env: AppEnv) {}
-
   private sanitizeSeg(s: string): string {
     const clean = s.trim().replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
     return clean || 'item';
   }
 
-  private resolveSafe(logicalPath: string): string {
-    const base = resolve(this.env.honorUploadDir);
-    const full = resolve(base, logicalPath);
-    if (full !== base && !full.startsWith(base + sep)) {
-      throw Err.bad('INVALID_FILE_PATH', 'Đường dẫn tệp không hợp lệ.');
-    }
-    return full;
-  }
-
-  // [BM] Kiem tra dung luong va magic bytes thuc te (khong tin Content-Type cua client)
+  // [BM] Kiem tra dung luong va magic bytes thuc te (khong tin Content-Type tu client)
   validateImage(buffer: Buffer): DetectedImage {
     if (!buffer || buffer.length === 0) {
       throw Err.bad('EMPTY_FILE', 'Tệp ảnh minh chứng rỗng.');
@@ -68,27 +55,59 @@ export class HonorFilesService {
     throw Err.bad('INVALID_IMAGE_FORMAT', 'Chỉ chấp nhận ảnh định dạng JPEG, PNG hoặc WebP hợp lệ.');
   }
 
-  async saveImage(params: {
+  buildLogicalPath(params: {
     mssv: string;
     academicYear: string;
-    honorCode: string;
-    criterionCode: string;
-    originalName: string;
-    buffer: Buffer;
-  }): Promise<StoredEvidenceFile> {
-    const detected = this.validateImage(params.buffer);
-    const id = randomUUID();
-    const logicalPath = [
+    titleCode: string;
+    criterionKey: string;
+    fileId: string;
+    ext: string;
+  }): string {
+    return [
       this.sanitizeSeg(params.mssv.toUpperCase()),
       this.sanitizeSeg(params.academicYear),
-      this.sanitizeSeg(params.honorCode),
-      this.sanitizeSeg(params.criterionCode),
-      `${id}.${detected.ext}`,
-    ].join('/');
-    const diskPath = this.resolveSafe(logicalPath);
-    await fs.mkdir(dirname(diskPath), { recursive: true });
-    await fs.writeFile(diskPath, params.buffer);
+      this.sanitizeSeg(params.titleCode),
+      this.sanitizeSeg(params.criterionKey),
+      `${params.fileId}.${params.ext}`,
+    ]
+      .join('/')
+      .slice(0, 300);
+  }
+
+  async saveToDb(
+    m: EntityManager,
+    params: {
+      mssv: string;
+      academicYear: string;
+      titleCode: string;
+      criterionKey: string;
+      originalName: string;
+      buffer: Buffer;
+      uploadedBy: string | null;
+    },
+  ): Promise<StoredHonorFileMeta> {
+    const detected = this.validateImage(params.buffer);
+    const id = randomUUID();
+    const logicalPath = this.buildLogicalPath({
+      mssv: params.mssv,
+      academicYear: params.academicYear,
+      titleCode: params.titleCode,
+      criterionKey: params.criterionKey,
+      fileId: id,
+      ext: detected.ext,
+    });
     const sha256 = createHash('sha256').update(params.buffer).digest('hex');
+
+    await m.insert(HonorFile, {
+      id,
+      logicalPath,
+      mimeType: detected.mime,
+      sizeBytes: params.buffer.length,
+      sha256,
+      data: params.buffer,
+      uploadedBy: params.uploadedBy,
+    });
+
     return {
       id,
       originalName: (params.originalName || `evidence.${detected.ext}`).slice(0, 255),
@@ -97,19 +116,5 @@ export class HonorFilesService {
       logicalPath,
       sha256,
     };
-  }
-
-  async readImage(logicalPath: string): Promise<Buffer> {
-    const diskPath = this.resolveSafe(logicalPath);
-    try {
-      return await fs.readFile(diskPath);
-    } catch {
-      throw Err.notFound('tệp minh chứng');
-    }
-  }
-
-  async deleteImage(logicalPath: string): Promise<void> {
-    const diskPath = this.resolveSafe(logicalPath);
-    await fs.unlink(diskPath).catch(() => undefined);
   }
 }

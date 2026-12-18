@@ -1,4 +1,4 @@
-// Cong sinh vien cong khai: bo cuc .shell + .side giong /don-vi, chia luoi can doi tren desktop va responsive tren mobile
+// Cong sinh vien cong khai: bo cuc .shell + .side giong /don-vi, khop schema M1 10 bang honor_*
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LogoTrio } from '../components/Brand';
@@ -6,15 +6,16 @@ import { fmt } from '../format';
 import {
   applyHonorApplication, CriterionReviewStatus, deleteHonorEvidence, Faculty, fetchHonorEvidenceBlob,
   HonorApplicationStatus, HonorApplyResult, HonorAuth, listOpenHonors, loadFaculties, lookupHonorApplications,
-  PublicError, PublicHonor, PublicHonorApplication, PublicHonorApplicationCriterion, PublicHonorCriterion,
-  replaceHonorEvidence, supplementHonorCriterion, uploadHonorEvidence,
+  PublicError, PublicHonorApplication, PublicHonorApplicationCriterion, PublicHonorCriterion,
+  PublicHonorTitle, replaceHonorEvidence, supplementHonorCriterion, uploadHonorEvidence,
 } from '../publicApi';
 import { compressEvidenceImage } from '../utils/imageCompress';
 
 const APP_STATUS: Record<HonorApplicationStatus, [string, string]> = {
+  DRAFT: ['Bản nháp', 'draft'],
   SUBMITTED: ['Đã nộp', 'info'],
-  UNDER_REVIEW: ['Đang xét duyệt', 'wait'],
-  NEED_SUPPLEMENT: ['BỔ SUNG THÔNG TIN', 'wait'],
+  FACULTY_REVIEWED: ['Khoa đã rà soát', 'wait'],
+  NEEDS_INFO: ['BỔ SUNG THÔNG TIN', 'wait'],
   APPROVED: ['Đạt danh hiệu', 'ok'],
   REJECTED: ['Chưa đạt', 'err'],
 };
@@ -23,13 +24,13 @@ const CRIT_STATUS: Record<CriterionReviewStatus, [string, string]> = {
   PENDING: ['Chờ xét', 'draft'],
   PASSED: ['Đạt', 'ok'],
   FAILED: ['Chưa đạt', 'err'],
-  SUPPLEMENT_REQUIRED: ['BỔ SUNG THÔNG TIN', 'wait'],
+  NEEDS_INFO: ['BỔ SUNG THÔNG TIN', 'wait'],
 };
 
 interface CriterionDraft {
   enabled: boolean;
-  description: string;
-  achievedOn: string;
+  content: string;
+  achievedPeriod: string;
   confirmingUnit: string;
   note: string;
   files: Array<{ file: File; originalBytes: number; compressedBytes: number }>;
@@ -39,8 +40,8 @@ interface CriterionDraft {
 function emptyDraft(required: boolean): CriterionDraft {
   return {
     enabled: required,
-    description: '',
-    achievedOn: '',
+    content: '',
+    achievedPeriod: '',
     confirmingUnit: '',
     note: '',
     files: [],
@@ -88,7 +89,7 @@ export function HonorPublicPortal() {
   const loc = useLocation();
   const navState = (loc.state ?? null) as HonorPortalNavState | null;
   const [tab, setTab] = useState<'submit' | 'lookup'>(navState?.tab ?? 'submit');
-  const [honors, setHonors] = useState<PublicHonor[] | null>(null);
+  const [titles, setTitles] = useState<PublicHonorTitle[] | null>(null);
   const [faculties, setFaculties] = useState<Faculty[]>([]);
   const [loadError, setLoadError] = useState('');
   const [prefillAuth, setPrefillAuth] = useState<HonorAuth | null>(navState?.auth ?? null);
@@ -103,7 +104,7 @@ export function HonorPublicPortal() {
   }, [navState]);
 
   useEffect(() => {
-    listOpenHonors().then(setHonors).catch((e: PublicError) => setLoadError(e.message));
+    listOpenHonors().then(setTitles).catch((e: PublicError) => setLoadError(e.message));
     loadFaculties().then(setFaculties).catch(() => {});
   }, []);
 
@@ -163,7 +164,7 @@ export function HonorPublicPortal() {
 
           {tab === 'submit' ? (
             <SubmitTab
-              honors={honors}
+              titles={titles}
               faculties={faculties}
               loadError={loadError}
               onGoLookup={openLookupWith}
@@ -180,7 +181,7 @@ export function HonorPublicPortal() {
 // ---------- Tab 1: Xem danh hieu mo, khai bao tieu chi, nen anh <= 500KB & nop ----------
 
 function SubmitTab(p: {
-  honors: PublicHonor[] | null;
+  titles: PublicHonorTitle[] | null;
   faculties: Faculty[];
   loadError: string;
   onGoLookup: (auth: HonorAuth) => void;
@@ -188,6 +189,7 @@ function SubmitTab(p: {
   const [selectedId, setSelectedId] = useState('');
   const [mssv, setMssv] = useState('');
   const [fullName, setFullName] = useState('');
+  const [className, setClassName] = useState('');
   const [facultyUnitId, setFacultyUnitId] = useState('');
   const [hasExistingCode, setHasExistingCode] = useState(false);
   const [existingCode, setExistingCode] = useState('');
@@ -197,15 +199,15 @@ function SubmitTab(p: {
   const [done, setDone] = useState<{ result: HonorApplyResult; usedCode: string; uploadWarnings: string[] } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const selectedHonor = p.honors?.find((h) => h.id === selectedId) ?? null;
+  const selectedTitle = p.titles?.find((h) => h.id === selectedId) ?? null;
 
-  function pickHonor(h: PublicHonor) {
+  function pickTitle(h: PublicHonorTitle) {
     setSelectedId(h.id);
     setDone(null);
     setError('');
     setCopied(false);
     const next: Record<string, CriterionDraft> = {};
-    for (const c of h.criteria) next[c.id] = emptyDraft(c.isRequired);
+    for (const c of h.criteria) next[c.id] = emptyDraft(c.isRequired || c.isHard);
     setDrafts(next);
   }
 
@@ -217,7 +219,7 @@ function SubmitTab(p: {
   }
 
   async function handleSelectFiles(c: PublicHonorCriterion, fileList: FileList | null) {
-    const cur = drafts[c.id] ?? emptyDraft(c.isRequired);
+    const cur = drafts[c.id] ?? emptyDraft(c.isRequired || c.isHard);
     const { accepted, error: msg } = await compressForSlot(fileList, cur.files.length, Math.min(c.maxFiles || 5, 5));
     updateDraft(c.id, {
       files: [...cur.files, ...accepted],
@@ -227,21 +229,19 @@ function SubmitTab(p: {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!selectedHonor) return;
+    if (!selectedTitle) return;
     const cleanMssv = mssv.trim().toUpperCase();
     const cleanName = fullName.trim();
+    const cleanClass = className.trim();
     if (!cleanMssv) return setError('Vui lòng nhập MSSV.');
     if (cleanName.length < 2) return setError('Vui lòng nhập đầy đủ họ và tên.');
     if (!facultyUnitId) return setError('Vui lòng chọn khoa của bạn.');
 
-    const activeCriteria = selectedHonor.criteria.filter((c) => drafts[c.id]?.enabled);
+    const activeCriteria = selectedTitle.criteria.filter((c) => drafts[c.id]?.enabled);
     for (const c of activeCriteria) {
       const d = drafts[c.id];
-      if (!d.description.trim() || !d.achievedOn || !d.confirmingUnit.trim()) {
-        return setError(`Vui lòng điền đủ mô tả, ngày đạt và đơn vị xác nhận cho tiêu chí "${c.title}".`);
-      }
-      if (c.requiresEvidence && d.files.length === 0) {
-        return setError(`Tiêu chí "${c.title}" yêu cầu tải ít nhất 1 ảnh minh chứng.`);
+      if (!d.content.trim() || !d.achievedPeriod.trim() || !d.confirmingUnit.trim()) {
+        return setError(`Vui lòng điền đủ nội dung, thời gian đạt và đơn vị xác nhận cho tiêu chí "${c.name}".`);
       }
     }
 
@@ -249,17 +249,18 @@ function SubmitTab(p: {
     setError('');
     try {
       const result = await applyHonorApplication({
-        honorId: selectedHonor.id,
+        titleId: selectedTitle.id,
         mssv: cleanMssv,
         fullName: cleanName,
+        ...(cleanClass ? { className: cleanClass } : {}),
         facultyUnitId,
         ...(hasExistingCode && existingCode.trim() ? { accessCode: existingCode.trim().toUpperCase() } : {}),
         criteria: activeCriteria.map((c) => {
           const d = drafts[c.id];
           return {
             criterionId: c.id,
-            description: d.description.trim(),
-            achievedOn: d.achievedOn,
+            content: d.content.trim(),
+            achievedPeriod: d.achievedPeriod.trim(),
             confirmingUnit: d.confirmingUnit.trim(),
             ...(d.note.trim() ? { note: d.note.trim() } : {}),
           };
@@ -274,7 +275,7 @@ function SubmitTab(p: {
           try {
             await uploadHonorEvidence(result.application.id, c.id, item.file, { mssv: cleanMssv, accessCode: usedCode });
           } catch (err) {
-            uploadWarnings.push(`Ảnh "${item.file.name}" (${c.title}): ${(err as PublicError).message}`);
+            uploadWarnings.push(`Ảnh "${item.file.name}" (${c.name}): ${(err as PublicError).message}`);
           }
         }
       }
@@ -302,9 +303,10 @@ function SubmitTab(p: {
     return (
       <section className="card" style={{ maxWidth: 680 }}>
         <span className="badge ok">Đã tiếp nhận hồ sơ</span>
-        <h2 style={{ marginTop: 10 }}>{done.result.application.honorTitle}</h2>
+        <h2 style={{ marginTop: 10 }}>{done.result.application.titleName}</h2>
         <p className="sub" style={{ marginBottom: 12 }}>
           MSSV: <span className="mono">{done.result.application.mssv}</span> · {done.result.application.fullName}
+          {done.result.application.className ? ` · Lớp ${done.result.application.className}` : ''}
         </p>
 
         {code ? (
@@ -358,27 +360,28 @@ function SubmitTab(p: {
   return (
     <>
       {p.loadError && <div className="error" role="alert">{p.loadError}</div>}
-      {!p.loadError && !p.honors && <p>Đang tải danh sách danh hiệu…</p>}
+      {!p.loadError && !p.titles && <p>Đang tải danh sách danh hiệu…</p>}
 
-      {p.honors && p.honors.length === 0 && (
+      {p.titles && p.titles.length === 0 && (
         <section className="card">
           <p style={{ margin: 0 }}>Hiện chưa có danh hiệu tuyên dương nào đang mở đăng ký.</p>
         </section>
       )}
 
-      {p.honors && p.honors.length > 0 && (
+      {p.titles && p.titles.length > 0 && (
         <section className="card">
           <h2>Danh hiệu đang mở</h2>
           <div className="honor-cards">
-            {p.honors.map((h) => {
+            {p.titles.map((h) => {
               const active = h.id === selectedId;
               return (
                 <div key={h.id} className={`pub-crit${active ? ' selected' : ''}`}>
                   <div className="pub-crit-head">
                     <div>
-                      <strong>{h.title}</strong>
+                      <strong>{h.name}</strong>
                       <div className="sub" style={{ margin: '2px 0 0' }}>
-                        {h.academicYearName ? `Năm học ${h.academicYearName} · ` : ''}Hạn nộp: {fmt(h.closeAt)}
+                        {h.academicYearName ? `Năm học ${h.academicYearName}` : ''}
+                        {h.submissionCloseAt ? ` · Hạn nộp: ${fmt(h.submissionCloseAt)}` : ''}
                       </div>
                     </div>
                     <span className="badge info">{h.criteria.length} tiêu chí</span>
@@ -387,9 +390,10 @@ function SubmitTab(p: {
                   <ul className="plain" style={{ fontSize: 13, marginBottom: 14 }}>
                     {h.criteria.map((c) => (
                       <li key={c.id}>
-                        • {c.title}{' '}
-                        {c.isRequired && <span className="badge wait">Bắt buộc</span>}{' '}
-                        {c.requiresEvidence && <span className="badge draft">Cần ảnh</span>}
+                        • {c.name}{' '}
+                        {c.isHard && <span className="badge err">Tiêu chí cứng</span>}{' '}
+                        {!c.isHard && c.isRequired && <span className="badge wait">Bắt buộc</span>}{' '}
+                        {c.maxFiles > 0 && <span className="badge draft">Tối đa {c.maxFiles} ảnh</span>}
                       </li>
                     ))}
                   </ul>
@@ -397,9 +401,9 @@ function SubmitTab(p: {
                     type="button"
                     className={active ? 'btn' : 'btn primary'}
                     style={{ marginTop: 'auto' }}
-                    onClick={() => pickHonor(h)}
+                    onClick={() => pickTitle(h)}
                   >
-                    {active ? 'Đang chọn danh hiệu này' : `Đăng ký ${h.title}`}
+                    {active ? 'Đang chọn danh hiệu này' : `Đăng ký ${h.name}`}
                   </button>
                 </div>
               );
@@ -408,9 +412,9 @@ function SubmitTab(p: {
         </section>
       )}
 
-      {selectedHonor && (
+      {selectedTitle && (
         <form className="card" onSubmit={handleSubmit}>
-          <h2>Đăng ký: {selectedHonor.title}</h2>
+          <h2>Đăng ký: {selectedTitle.name}</h2>
           <p className="sub">Thông tin chung chỉ cần nhập một lần cho toàn bộ tiêu chí.</p>
           {error && <div className="error" role="alert">{error}</div>}
 
@@ -431,9 +435,18 @@ function SubmitTab(p: {
               <input
                 required
                 minLength={2}
-                maxLength={100}
+                maxLength={120}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Lớp</span>
+              <input
+                maxLength={50}
+                placeholder="Ví dụ: CD24TT1"
+                value={className}
+                onChange={(e) => setClassName(e.target.value)}
               />
             </label>
             <label className="field">
@@ -470,22 +483,23 @@ function SubmitTab(p: {
 
           <h3 style={{ margin: '18px 0 12px', fontSize: 16 }}>Khai báo minh chứng theo tiêu chí</h3>
           <div className="honor-crit-grid">
-            {selectedHonor.criteria.map((c) => {
-              const d = drafts[c.id] ?? emptyDraft(c.isRequired);
+            {selectedTitle.criteria.map((c) => {
+              const mustDeclare = c.isRequired || c.isHard;
+              const d = drafts[c.id] ?? emptyDraft(mustDeclare);
               const maxFiles = Math.min(c.maxFiles || 5, 5);
               return (
                 <div key={c.id} className="pub-crit">
                   <div className="pub-crit-head">
                     <div>
-                      <strong>{c.title}</strong>
+                      <strong>{c.name}</strong>
                       {c.description && <div className="sub" style={{ margin: '2px 0 0' }}>{c.description}</div>}
                     </div>
-                    <span className={`badge ${c.isRequired ? 'wait' : 'draft'}`}>
-                      {c.isRequired ? 'Bắt buộc' : 'Tùy chọn'}
+                    <span className={`badge ${c.isHard ? 'err' : c.isRequired ? 'wait' : 'draft'}`}>
+                      {c.isHard ? 'Tiêu chí cứng' : c.isRequired ? 'Bắt buộc' : 'Tùy chọn'}
                     </span>
                   </div>
 
-                  {!c.isRequired && (
+                  {!mustDeclare && (
                     <label className="check" style={{ marginBottom: 8 }}>
                       <input
                         type="checkbox"
@@ -505,18 +519,19 @@ function SubmitTab(p: {
                           required
                           maxLength={2000}
                           placeholder="Nêu thành tích, điểm số hoặc hoạt động cụ thể…"
-                          value={d.description}
-                          onChange={(e) => updateDraft(c.id, { description: e.target.value })}
+                          value={d.content}
+                          onChange={(e) => updateDraft(c.id, { content: e.target.value })}
                         />
                       </label>
                       <div className="grid2">
                         <label className="field">
-                          <span>Ngày đạt thành tích *</span>
+                          <span>Thời gian đạt thành tích *</span>
                           <input
-                            type="date"
                             required
-                            value={d.achievedOn}
-                            onChange={(e) => updateDraft(c.id, { achievedOn: e.target.value })}
+                            maxLength={120}
+                            placeholder="Ví dụ: Học kỳ 1 2025-2026"
+                            value={d.achievedPeriod}
+                            onChange={(e) => updateDraft(c.id, { achievedPeriod: e.target.value })}
                           />
                         </label>
                         <label className="field">
@@ -532,7 +547,7 @@ function SubmitTab(p: {
                       </div>
                       <label className="field">
                         <span>
-                          Ảnh minh chứng {c.requiresEvidence ? '(bắt buộc, ' : '(tùy chọn, '}tự động nén ≤ 500KB, tối đa {maxFiles} ảnh)
+                          Ảnh minh chứng (tự động nén ≤ 500KB, tối đa {maxFiles} ảnh)
                         </span>
                         <input
                           type="file"
@@ -569,7 +584,7 @@ function SubmitTab(p: {
                       <label className="field" style={{ marginTop: 10, marginBottom: 0 }}>
                         <span>Ghi chú (không bắt buộc)</span>
                         <input
-                          maxLength={1000}
+                          maxLength={500}
                           value={d.note}
                           onChange={(e) => updateDraft(c.id, { note: e.target.value })}
                         />
@@ -702,15 +717,17 @@ function ApplicationCard({
     <section className="card">
       <div className="pub-crit-head" style={{ marginBottom: 12 }}>
         <div>
-          <h2 style={{ margin: 0 }}>{app.honorTitle}</h2>
+          <h2 style={{ margin: 0 }}>{app.titleName}</h2>
           <div className="sub" style={{ margin: '4px 0 0' }}>
-            {app.fullName} ({app.mssv}){app.facultyName ? ` · ${app.facultyName}` : ''}
+            {app.fullName} ({app.mssv})
+            {app.className ? ` · Lớp ${app.className}` : ''}
+            {app.facultyName ? ` · ${app.facultyName}` : ''}
           </div>
         </div>
         <span className={`badge ${tone}`}>{label}</span>
       </div>
 
-      {app.honorLocked && (
+      {app.isLocked && (
         <div className="notice">Danh hiệu đã khóa sổ, không thể chỉnh sửa hoặc gửi bổ sung.</div>
       )}
       {app.decisionNote && (
@@ -747,12 +764,12 @@ function CriterionStatusCard({
   const status = entry?.reviewStatus ?? 'PENDING';
   const [label, tone] = CRIT_STATUS[status];
   const canEdit =
-    !app.honorLocked &&
-    (status === 'SUPPLEMENT_REQUIRED' || (status === 'PENDING' && app.status !== 'APPROVED' && app.status !== 'REJECTED'));
+    !app.isLocked &&
+    (status === 'NEEDS_INFO' || (status === 'PENDING' && app.status !== 'APPROVED' && app.status !== 'REJECTED'));
 
-  const [editing, setEditing] = useState(status === 'SUPPLEMENT_REQUIRED');
-  const [desc, setDesc] = useState(entry?.description ?? '');
-  const [achievedOn, setAchievedOn] = useState(entry?.achievedOn ?? '');
+  const [editing, setEditing] = useState(status === 'NEEDS_INFO');
+  const [content, setContent] = useState(entry?.content ?? '');
+  const [achievedPeriod, setAchievedPeriod] = useState(entry?.achievedPeriod ?? '');
   const [unit, setUnit] = useState(entry?.confirmingUnit ?? '');
   const [note, setNote] = useState(entry?.note ?? '');
   const [extraFiles, setExtraFiles] = useState<Array<{ file: File; compressedBytes: number }>>([]);
@@ -762,11 +779,11 @@ function CriterionStatusCard({
   const [preview, setPreview] = useState<{ id: string; url: string; name: string } | null>(null);
 
   useEffect(() => {
-    setDesc(entry?.description ?? '');
-    setAchievedOn(entry?.achievedOn ?? '');
+    setContent(entry?.content ?? '');
+    setAchievedPeriod(entry?.achievedPeriod ?? '');
     setUnit(entry?.confirmingUnit ?? '');
     setNote(entry?.note ?? '');
-    if (status === 'SUPPLEMENT_REQUIRED') setEditing(true);
+    if (status === 'NEEDS_INFO') setEditing(true);
   }, [entry, status]);
 
   useEffect(() => {
@@ -787,7 +804,7 @@ function CriterionStatusCard({
   }
 
   async function handleExtraFiles(fileList: FileList | null) {
-    const currentCount = (entry?.evidenceFiles.length ?? 0) + extraFiles.length;
+    const currentCount = (entry?.evidences.length ?? 0) + extraFiles.length;
     const { accepted, error: cErr } = await compressForSlot(fileList, currentCount, Math.min(criterion.maxFiles || 5, 5));
     setErr(cErr);
     if (accepted.length > 0) {
@@ -835,8 +852,8 @@ function CriterionStatusCard({
     try {
       await supplementHonorCriterion(app.id, criterion.criterionId, {
         ...auth,
-        description: desc.trim(),
-        achievedOn,
+        content: content.trim(),
+        achievedPeriod: achievedPeriod.trim(),
         confirmingUnit: unit.trim(),
         ...(note.trim() ? { note: note.trim() } : {}),
       });
@@ -857,21 +874,21 @@ function CriterionStatusCard({
   return (
     <div className="pub-crit">
       <div className="pub-crit-head">
-        <strong>{criterion.title}</strong>
+        <strong>{criterion.name}</strong>
         <span className={`badge ${tone}`}>{label}</span>
       </div>
 
-      {entry?.reviewComment && (
+      {entry?.reviewNote && (
         <div className={status === 'FAILED' ? 'error' : 'notice'} role="status">
-          <strong>Nhận xét:</strong> {entry.reviewComment}
+          <strong>Nhận xét:</strong> {entry.reviewNote}
         </div>
       )}
 
       {entry ? (
         <div style={{ fontSize: 14 }}>
-          <p style={{ margin: '4px 0' }}>{entry.description}</p>
+          <p style={{ margin: '4px 0' }}>{entry.content}</p>
           <p className="sub" style={{ margin: '2px 0' }}>
-            Ngày đạt: {entry.achievedOn} · Xác nhận: {entry.confirmingUnit}
+            Thời gian đạt: {entry.achievedPeriod} · Xác nhận: {entry.confirmingUnit}
           </p>
           {entry.note && <p className="sub" style={{ margin: '2px 0' }}>Ghi chú: {entry.note}</p>}
         </div>
@@ -879,9 +896,9 @@ function CriterionStatusCard({
         <p className="sub" style={{ margin: '4px 0' }}>Chưa khai báo tiêu chí này.</p>
       )}
 
-      {entry && entry.evidenceFiles.length > 0 && (
+      {entry && entry.evidences.length > 0 && (
         <ul className="pub-crit-files">
-          {entry.evidenceFiles.map((f) => (
+          {entry.evidences.map((f) => (
             <li key={f.id}>
               <span>{f.originalName} ({formatKb(f.sizeBytes)})</span>
               <span className="row" style={{ gap: 8 }}>
@@ -938,7 +955,7 @@ function CriterionStatusCard({
           style={{ marginTop: 10, alignSelf: 'flex-start' }}
           onClick={() => setEditing(true)}
         >
-          {status === 'SUPPLEMENT_REQUIRED' ? 'Gửi bổ sung minh chứng' : 'Chỉnh sửa tiêu chí'}
+          {status === 'NEEDS_INFO' ? 'Gửi bổ sung minh chứng' : 'Chỉnh sửa tiêu chí'}
         </button>
       )}
 
@@ -946,12 +963,12 @@ function CriterionStatusCard({
         <form onSubmit={submitSupplement} style={{ marginTop: 12 }}>
           <label className="field">
             <span>Mô tả việc đáp ứng tiêu chí *</span>
-            <textarea rows={3} required maxLength={2000} value={desc} onChange={(e) => setDesc(e.target.value)} />
+            <textarea rows={3} required maxLength={2000} value={content} onChange={(e) => setContent(e.target.value)} />
           </label>
           <div className="grid2">
             <label className="field">
-              <span>Ngày đạt thành tích *</span>
-              <input type="date" required value={achievedOn} onChange={(e) => setAchievedOn(e.target.value)} />
+              <span>Thời gian đạt thành tích *</span>
+              <input required maxLength={120} value={achievedPeriod} onChange={(e) => setAchievedPeriod(e.target.value)} />
             </label>
             <label className="field">
               <span>Đơn vị xác nhận *</span>
@@ -960,7 +977,7 @@ function CriterionStatusCard({
           </div>
           <label className="field">
             <span>Ghi chú (không bắt buộc)</span>
-            <input maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+            <input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
           <label className="field">
             <span>Tải thêm ảnh minh chứng (nén ≤ 500KB)</span>

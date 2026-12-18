@@ -1,4 +1,4 @@
-// Quan ly AccessCode dung chung theo MSSV: sinh 8 ky tu, chi luu HMAC-SHA256, timingSafeEqual, khoa khi do sai
+// Quan ly AccessCode dung chung theo MSSV (luu HMAC-SHA256 tren honor_applications.access_code_hash, chong do ma)
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
@@ -6,7 +6,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { appError } from '../common/errors';
 import { APP_ENV } from '../config/app-config.module';
 import { AppEnv } from '../config/env';
-import { HonorAccessCode } from './entities/honor-access-code.entity';
+import { HonorApplication, HonorProfile } from './entities';
 import {
   ACCESS_CODE_ALPHABET, ACCESS_CODE_LEN, ACCESS_CODE_LOCK_MS, ACCESS_CODE_MAX_FAILS, ACCESS_CODE_RE,
 } from './honors.constants';
@@ -16,8 +16,16 @@ export interface IssueAccessCodeResult {
   isNew: boolean;
 }
 
+interface FailBucket {
+  fails: number;
+  lockedUntil: number | null;
+}
+
 @Injectable()
 export class HonorAccessService {
+  // Theo doi so lan nhap sai theo MSSV trong bo nho de khoa ngay khi du 5 lan (chong race condition)
+  private readonly attempts = new Map<string, FailBucket>();
+
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     @Inject(APP_ENV) private readonly env: AppEnv,
@@ -41,76 +49,91 @@ export class HonorAccessService {
       .digest('hex');
   }
 
-  async hasCode(mssv: string): Promise<boolean> {
-    return this.ds.getRepository(HonorAccessCode).exists({ where: { mssv } });
+  async findStoredHash(mssv: string, manager?: EntityManager): Promise<{ profileId: string; codeHash: string } | null> {
+    const clean = mssv.trim().toUpperCase();
+    const runner = manager ?? this.ds;
+    const rows = await runner.query(
+      `SELECT p.id AS profileId, a.access_code_hash AS codeHash
+         FROM honor_profiles p
+         JOIN honor_applications a ON a.profile_id = p.id
+        WHERE p.mssv = ? AND a.access_code_hash IS NOT NULL
+        ORDER BY a.submitted_at DESC, a.created_at DESC
+        LIMIT 1`,
+      [clean],
+    );
+    if (!rows.length || !rows[0].codeHash) return null;
+    return { profileId: String(rows[0].profileId), codeHash: String(rows[0].codeHash) };
   }
 
-  // Tao ma neu SV chua co; neu da co thi giu nguyen ma cu (khong ghi de hay tra lai ma goc)
-  async ensureIssued(m: EntityManager, mssv: string, now: Date): Promise<IssueAccessCodeResult> {
-    const existing = await m.findOne(HonorAccessCode, { where: { mssv }, lock: { mode: 'pessimistic_write' } });
-    if (existing) return { code: null, isNew: false };
+  async hasCode(mssv: string): Promise<boolean> {
+    return (await this.findStoredHash(mssv)) !== null;
+  }
+
+  lockedUntilFor(mssv: string, now = new Date()): Date | null {
+    const clean = mssv.trim().toUpperCase();
+    const b = this.attempts.get(clean);
+    if (!b || !b.lockedUntil || b.lockedUntil <= now.getTime()) return null;
+    return new Date(b.lockedUntil);
+  }
+
+  // Gan ma chung theo MSSV cho ho so moi; neu chua co thi sinh moi 8 ky tu va luu HMAC vao toan bo ho so cua SV
+  async ensureIssued(m: EntityManager, profileId: string, mssv: string, applicationId: string): Promise<IssueAccessCodeResult> {
+    const clean = mssv.trim().toUpperCase();
+    const existing = await this.findStoredHash(clean, m);
+    if (existing) {
+      await m.update(HonorApplication, { id: applicationId }, { accessCodeHash: existing.codeHash });
+      return { code: null, isNew: false };
+    }
     const code = this.generatePlainCode();
-    await m.insert(HonorAccessCode, {
-      mssv,
-      codeHmac: this.hmacCode(mssv, code),
-      failCount: 0,
-      lockedUntil: null,
-      issuedAt: now,
-      reissuedAt: null,
-    });
+    const hash = this.hmacCode(clean, code);
+    await m.update(HonorApplication, { profileId }, { accessCodeHash: hash });
+    this.attempts.delete(clean);
     return { code, isNew: true };
   }
 
-  // Cap lai ma moi (sau khi xac minh), lam mat hieu luc ma cu tren toan bo ho so cua MSSV
-  async reissue(m: EntityManager, mssv: string, now: Date): Promise<string> {
-    const code = this.generatePlainCode();
-    const codeHmac = this.hmacCode(mssv, code);
-    const existing = await m.findOne(HonorAccessCode, { where: { mssv } });
-    if (existing) {
-      await m.update(HonorAccessCode, { mssv }, {
-        codeHmac,
-        failCount: 0,
-        lockedUntil: null,
-        reissuedAt: now,
-      });
-    } else {
-      await m.insert(HonorAccessCode, {
-        mssv,
-        codeHmac,
-        failCount: 0,
-        lockedUntil: null,
-        issuedAt: now,
-        reissuedAt: now,
-      });
+  // Cap lai ma moi (sau khi xac minh), vo hieu hoa ma cu tren toan bo ho so cua sinh vien
+  async reissue(m: EntityManager, mssv: string): Promise<string> {
+    const clean = mssv.trim().toUpperCase();
+    const profile = await m.findOne(HonorProfile, { where: { mssv: clean } });
+    if (!profile) {
+      throw appError(404, 'NOT_FOUND', 'Không tìm thấy hồ sơ sinh viên để cấp lại mã.');
     }
+    const code = this.generatePlainCode();
+    const hash = this.hmacCode(clean, code);
+    await m.update(HonorApplication, { profileId: profile.id }, { accessCodeHash: hash });
+    this.attempts.delete(clean);
     return code;
   }
 
-  // [BM] So sanh hang thoi gian + lay phieu trong DB chong brute-force song song
-  async verifyOrThrow(mssv: string, rawCode: string, now = new Date()): Promise<void> {
+  private takeAttemptSync(mssv: string, nowMs: number): void {
+    const cur = this.attempts.get(mssv);
+    if (cur?.lockedUntil && cur.lockedUntil > nowMs) {
+      throw appError(429, 'ACCESS_CODE_LOCKED', 'Bạn đã nhập sai mã truy cập quá nhiều lần, vui lòng thử lại sau 15 phút.');
+    }
+    const fails = cur?.lockedUntil && cur.lockedUntil <= nowMs ? 1 : (cur?.fails ?? 0) + 1;
+    const lockedUntil = fails >= ACCESS_CODE_MAX_FAILS ? nowMs + ACCESS_CODE_LOCK_MS : null;
+    this.attempts.set(mssv, { fails, lockedUntil });
+  }
+
+  // [BM] Chong do ma: khoa sau 5 lan sai lien tiep + so sanh hang thoi gian timingSafeEqual tren HMAC-SHA256
+  async verifyOrThrow(rawMssv: string, rawCode: string, now = new Date()): Promise<void> {
+    const mssv = rawMssv.trim().toUpperCase();
     const code = this.normalizeCode(rawCode);
     const invalid = () => appError(403, 'INVALID_ACCESS_CODE', 'MSSV hoặc mã truy cập không đúng.');
-    if (!ACCESS_CODE_RE.test(code)) throw invalid();
 
-    const row = await this.ds.getRepository(HonorAccessCode).findOne({ where: { mssv } });
-    if (!row) throw invalid();
+    this.takeAttemptSync(mssv, now.getTime());
 
-    const take = await this.ds.query(
-      `UPDATE honor_access_codes
-          SET fail_count = IF(locked_until IS NOT NULL, 1, fail_count + 1),
-              locked_until = IF(fail_count >= ?, ?, NULL)
-        WHERE mssv = ? AND (locked_until IS NULL OR locked_until <= ?)`,
-      [ACCESS_CODE_MAX_FAILS, new Date(now.getTime() + ACCESS_CODE_LOCK_MS), mssv, now],
-    );
-    if (take.affectedRows === 0) {
-      throw appError(429, 'ACCESS_CODE_LOCKED', 'Bạn đã nhập sai mã truy cập quá nhiều lần, vui lòng thử lại sau 15 phút.');
+    const storedRow = await this.findStoredHash(mssv);
+    if (!storedRow || !ACCESS_CODE_RE.test(code)) {
+      if (!storedRow) this.attempts.delete(mssv);
+      throw invalid();
     }
 
     const given = Buffer.from(this.hmacCode(mssv, code), 'hex');
-    const stored = Buffer.from(row.codeHmac, 'hex');
+    const stored = Buffer.from(storedRow.codeHash, 'hex');
     const ok = given.length === stored.length && timingSafeEqual(given, stored);
     if (!ok) throw invalid();
 
-    await this.ds.query('UPDATE honor_access_codes SET fail_count = 0, locked_until = NULL WHERE mssv = ?', [mssv]);
+    this.attempts.delete(mssv);
   }
 }

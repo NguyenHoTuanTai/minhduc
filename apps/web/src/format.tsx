@@ -1,6 +1,6 @@
 // Dinh dang thoi gian + nhan trang thai su kien (mau theo chot-giao-dien.md muc 2)
 import type {
-  CheckinState, CriterionReviewStatus, CriterionType, EventStatus, FacultyReviewResult, HonorApplicationStatus,
+  CheckinState, CriterionReviewStatus, EventStatus, FacultyReviewResult, HonorApplicationStatus,
 } from './api';
 
 export const fmt = (iso: string) =>
@@ -116,11 +116,12 @@ export function ActivityBadge({ status }: { status: string }) {
 
 export const vnd = (n: number | null) => (n === null ? '—' : `${n.toLocaleString('vi-VN')} đ`);
 
-// ---------- tuyen duong / khen thuong (CN 2.2, 2.3) ----------
+// ---------- tuyen duong / khen thuong (M1 10 bang honor_*) ----------
 export const HONOR_APP_STATUS: Record<HonorApplicationStatus, [string, string]> = {
+  DRAFT: ['Bản nháp', 'draft'],
   SUBMITTED: ['Đã nộp', 'info'],
-  UNDER_REVIEW: ['Đang xét duyệt', 'wait'],
-  NEED_SUPPLEMENT: ['Bổ sung thông tin', 'wait'],
+  FACULTY_REVIEWED: ['Khoa đã rà soát', 'wait'],
+  NEEDS_INFO: ['Bổ sung thông tin', 'wait'],
   APPROVED: ['Đạt', 'ok'],
   REJECTED: ['Chưa đạt', 'err'],
 };
@@ -129,31 +130,13 @@ export const CRITERION_REVIEW_STATUS: Record<CriterionReviewStatus, [string, str
   PENDING: ['Chờ chấm', 'draft'],
   PASSED: ['Đạt', 'ok'],
   FAILED: ['Chưa đạt', 'err'],
-  SUPPLEMENT_REQUIRED: ['Bổ sung thông tin', 'wait'],
-};
-
-export const CRITERION_TYPE_LABEL: Record<CriterionType, string> = {
-  ACHIEVEMENT: 'Thành tích',
-  DOCUMENT: 'Hồ sơ',
-  PARTICIPATION: 'Tham gia hoạt động',
-  OTHER: 'Khác',
+  NEEDS_INFO: ['Bổ sung thông tin', 'wait'],
 };
 
 export const FACULTY_REVIEW_LABEL: Record<FacultyReviewResult, string> = {
   RECOMMEND_APPROVE: 'Đề xuất Đạt',
-  NEED_SUPPLEMENT: 'Yêu cầu bổ sung thông tin',
+  NEEDS_INFO: 'Yêu cầu bổ sung thông tin',
   RECOMMEND_REJECT: 'Đề xuất Chưa đạt',
-};
-
-export const HONOR_LOG_ACTION: Record<string, string> = {
-  REGISTER: 'Nộp hồ sơ',
-  ADD_ENTRY: 'Khai báo tiêu chí',
-  SUPPLEMENT_ENTRY: 'Cập nhật / bổ sung tiêu chí',
-  UPLOAD_EVIDENCE: 'Tải ảnh minh chứng',
-  REVIEW_CRITERION: 'Chấm tiêu chí',
-  FACULTY_REVIEW: 'Khoa rà soát',
-  UPDATE_CITATION: 'Cập nhật nội dung vinh danh',
-  DECIDE: 'Đoàn trường kết luận',
 };
 
 export function HonorStatusBadge({ status }: { status: HonorApplicationStatus | string }) {

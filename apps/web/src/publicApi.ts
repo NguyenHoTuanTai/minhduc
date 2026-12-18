@@ -190,33 +190,31 @@ export interface HistoryItem {
 
 export const myHistory = () => call<{ items: HistoryItem[] }>('GET', '/me/history');
 
-// ---------- Cong sinh vien Tuyen duong (/api/public/honors/*) ----------
+// ---------- Cong sinh vien Tuyen duong (/api/public/honors/* - schema M1 10 bang) ----------
 
-export type CriterionType = 'ACHIEVEMENT' | 'DOCUMENT' | 'PARTICIPATION' | 'OTHER';
-export type HonorApplicationStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'NEED_SUPPLEMENT' | 'APPROVED' | 'REJECTED';
-export type CriterionReviewStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'SUPPLEMENT_REQUIRED';
+export type HonorApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'FACULTY_REVIEWED' | 'NEEDS_INFO' | 'APPROVED' | 'REJECTED';
+export type CriterionReviewStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'NEEDS_INFO';
 
 export interface PublicHonorCriterion {
   id: string;
-  code: string;
-  title: string;
-  description: string | null;
-  type: CriterionType;
-  isRequired: boolean;
-  requiresEvidence: boolean;
-  maxFiles: number;
   sortOrder: number;
+  name: string;
+  description: string | null;
+  isRequired: boolean;
+  isHard: boolean;
+  maxFiles: number;
 }
 
-export interface PublicHonor {
+export interface PublicHonorTitle {
   id: string;
   academicYearId: string;
   academicYearName: string | null;
   code: string;
-  title: string;
+  name: string;
   description: string | null;
-  openAt: string;
-  closeAt: string;
+  submissionOpenAt: string | null;
+  submissionCloseAt: string | null;
+  reviewCloseAt: string | null;
   isLocked: boolean;
   criteria: PublicHonorCriterion[];
 }
@@ -231,59 +229,60 @@ export interface PublicHonorEvidenceFile {
 
 export interface PublicHonorCriterionEntry {
   id: string;
-  description: string;
-  achievedOn: string;
+  content: string;
+  achievedPeriod: string;
   confirmingUnit: string;
   note: string | null;
   reviewStatus: CriterionReviewStatus;
-  reviewComment: string | null;
+  reviewNote: string | null;
   reviewedAt: string | null;
-  evidenceFiles: PublicHonorEvidenceFile[];
+  evidences: PublicHonorEvidenceFile[];
 }
 
 export interface PublicHonorApplicationCriterion {
   criterionId: string;
-  code: string;
-  title: string;
-  criterionDescription: string | null;
-  type: CriterionType;
+  sortOrder: number;
+  name: string;
+  description: string | null;
   isRequired: boolean;
-  requiresEvidence: boolean;
+  isHard: boolean;
   maxFiles: number;
   entry: PublicHonorCriterionEntry | null;
 }
 
 export interface PublicHonorApplication {
   id: string;
-  honorId: string;
-  honorCode: string;
-  honorTitle: string;
+  titleId: string;
+  titleCode: string;
+  titleName: string;
   academicYearName: string | null;
-  honorLocked: boolean;
-  closeAt: string | null;
+  isLocked: boolean;
+  submissionCloseAt: string | null;
   mssv: string;
   fullName: string;
+  className: string;
   facultyUnitId: string;
   facultyName: string | null;
   status: HonorApplicationStatus;
-  submittedAt: string;
-  decidedAt: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
   decisionNote: string | null;
   criteria: PublicHonorApplicationCriterion[];
 }
 
 export interface HonorCriterionEntryInput {
   criterionId: string;
-  description: string;
-  achievedOn: string;
+  content: string;
+  achievedPeriod: string;
   confirmingUnit: string;
   note?: string;
 }
 
 export interface HonorApplyInput {
-  honorId: string;
+  titleId: string;
   mssv: string;
   fullName: string;
+  className?: string;
   facultyUnitId: string;
   accessCode?: string;
   criteria?: HonorCriterionEntryInput[];
@@ -300,7 +299,7 @@ export interface HonorAuth {
   accessCode: string;
 }
 
-export const listOpenHonors = () => call<PublicHonor[]>('GET', '/honors');
+export const listOpenHonors = () => call<PublicHonorTitle[]>('GET', '/honors');
 
 export const applyHonorApplication = (input: HonorApplyInput) =>
   call<HonorApplyResult>('POST', '/honors/applications', input);
@@ -311,7 +310,7 @@ export const lookupHonorApplications = (mssv: string, accessCode: string) =>
 export const supplementHonorCriterion = (
   applicationId: string,
   criterionId: string,
-  input: HonorAuth & { description: string; achievedOn: string; confirmingUnit: string; note?: string },
+  input: HonorAuth & { content: string; achievedPeriod: string; confirmingUnit: string; note?: string },
 ) =>
   call<{ application: PublicHonorApplication }>(
     'PATCH',
@@ -324,15 +323,15 @@ export function uploadHonorEvidence(
   criterionId: string,
   file: File,
   auth: HonorAuth,
-  entry?: { description: string; achievedOn: string; confirmingUnit: string; note?: string },
+  entry?: { content: string; achievedPeriod: string; confirmingUnit: string; note?: string },
 ): Promise<PublicHonorEvidenceFile> {
   const form = new FormData();
   form.append('file', file);
   form.append('mssv', auth.mssv);
   form.append('accessCode', auth.accessCode);
   if (entry) {
-    form.append('description', entry.description);
-    form.append('achievedOn', entry.achievedOn);
+    form.append('content', entry.content);
+    form.append('achievedPeriod', entry.achievedPeriod);
     form.append('confirmingUnit', entry.confirmingUnit);
     if (entry.note) form.append('note', entry.note);
   }

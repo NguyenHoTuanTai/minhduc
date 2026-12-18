@@ -1,4 +1,4 @@
-// Chi tiet & xet duyet ho so tuyen duong (CN 2.2, 2.3): tien trinh, doi chieu DRL/co, anh minh chung + lightbox, cham 3 trang thai, Khoa ra soat, Doan truong chot & noi dung vinh danh.
+// Chi tiet & xet duyet ho so tuyen duong (M1 10 bang honor_*): tien trinh, doi chieu DRL/co, anh minh chung BLOB + lightbox, cham 3 trang thai, Khoa ra soat, Doan truong chot & noi dung vinh danh.
 import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -9,8 +9,7 @@ import { useAuth } from '../auth';
 import { Dialog } from '../components/Dialog';
 import { ReasonDialog } from '../components/ReasonDialog';
 import {
-  CRITERION_TYPE_LABEL, CriterionStatusBadge, dmy, FACULTY_REVIEW_LABEL, FLAG_LABEL, fmt,
-  HONOR_APP_STATUS, HONOR_LOG_ACTION, HonorStatusBadge,
+  CriterionStatusBadge, FACULTY_REVIEW_LABEL, FLAG_LABEL, fmt, HONOR_APP_STATUS, HonorStatusBadge,
 } from '../format';
 
 const MAX_IMAGE_BYTES = 500 * 1024;
@@ -18,10 +17,8 @@ type Dlg = null | 'faculty' | 'decide' | 'reissue';
 
 function missingHardCriteria(app: DetailDto): HonorApplicationCriterionDetail[] {
   return app.criteria.filter((c) => {
-    if (!c.isRequired) return false;
-    if (!c.entry || c.entry.reviewStatus !== 'PASSED') return true;
-    if (c.requiresEvidence && c.entry.evidenceFiles.length === 0) return true;
-    return false;
+    if (!c.isHard) return false;
+    return !c.entry || c.entry.reviewStatus !== 'PASSED';
   });
 }
 
@@ -35,8 +32,8 @@ export function HonorApplicationDetail() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [dlg, setDlg] = useState<Dlg>(null);
-  const [citationDraft, setCitationDraft] = useState('');
-  const [citationMsg, setCitationMsg] = useState('');
+  const [highlightDraft, setHighlightDraft] = useState('');
+  const [highlightMsg, setHighlightMsg] = useState('');
   const [reissuedCode, setReissuedCode] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; file: HonorEvidenceFile } | null>(null);
 
@@ -45,7 +42,7 @@ export function HonorApplicationDetail() {
     try {
       const data = await api<DetailDto>('GET', `/admin/honors/applications/${id}`);
       setApp(data);
-      setCitationDraft(data.citationText ?? '');
+      setHighlightDraft(data.honorHighlight ?? '');
       setError('');
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Không tải được chi tiết hồ sơ.');
@@ -61,19 +58,19 @@ export function HonorApplicationDetail() {
     return () => window.removeEventListener('keydown', onKey);
   }, [lightbox]);
 
-  async function saveCitation(e: FormEvent) {
+  async function saveHighlight(e: FormEvent) {
     e.preventDefault();
     if (!app) return;
     setBusy(true);
     setError('');
-    setCitationMsg('');
+    setHighlightMsg('');
     try {
-      const updated = await api<DetailDto>('PATCH', `/admin/honors/applications/${app.id}/citation`, {
-        citationText: citationDraft.trim() || null,
+      const updated = await api<DetailDto>('PATCH', `/admin/honors/applications/${app.id}/highlight`, {
+        honorHighlight: highlightDraft.trim() || null,
       });
       setApp(updated);
-      setCitationDraft(updated.citationText ?? '');
-      setCitationMsg('Đã lưu nội dung vinh danh.');
+      setHighlightDraft(updated.honorHighlight ?? '');
+      setHighlightMsg('Đã lưu nội dung vinh danh.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không lưu được nội dung vinh danh.');
     } finally {
@@ -90,12 +87,12 @@ export function HonorApplicationDetail() {
     }
   }
 
-  async function deleteEvidence(fileId: string) {
+  async function deleteEvidence(evidenceId: string) {
     setBusy(true);
     setError('');
     try {
-      await api('DELETE', `/admin/honors/evidence/${fileId}`);
-      if (lightbox?.file.id === fileId) setLightbox(null);
+      await api('DELETE', `/admin/honors/evidence/${evidenceId}`);
+      if (lightbox?.file.id === evidenceId) setLightbox(null);
       await load();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Không xóa được ảnh minh chứng.');
@@ -113,34 +110,39 @@ export function HonorApplicationDetail() {
     );
   }
 
-  const locked = app.honorLocked;
+  const locked = app.isLocked;
   const hardFails = missingHardCriteria(app);
-  const hardTotal = app.criteria.filter((c) => c.isRequired).length;
+  const hardTotal = app.criteria.filter((c) => c.isHard).length;
   const hardPassed = hardTotal - hardFails.length;
-  const criterionNames = new Map(app.criteria.map((c) => [c.criterionId, `${c.code} · ${c.title}`]));
+  const criterionNames = new Map(app.criteria.map((c) => [c.criterionId, `TC${c.sortOrder} · ${c.name}`]));
   const supplementUrl = `${window.location.origin}/nop-ho-so-tuyen-duong`;
   const ref = app.studentReference;
 
-  // Stepper 4 buoc cua quy trinh 3 trang thai
-  const stepDone1 = app.status !== 'SUBMITTED';
-  const stepDone2 = Boolean(app.facultyReviewedAt) || app.status === 'APPROVED' || app.status === 'REJECTED';
-  const stepDone3 = app.status === 'APPROVED' || app.status === 'REJECTED';
+  // Stepper 4 buoc khop 6 trang thai M1: DRAFT -> SUBMITTED -> FACULTY_REVIEWED / NEEDS_INFO -> APPROVED / REJECTED
+  const isFinal = app.status === 'APPROVED' || app.status === 'REJECTED';
+  const stepDone1 = app.status !== 'DRAFT' && app.status !== 'SUBMITTED';
+  const stepDone2 = app.status === 'FACULTY_REVIEWED' || isFinal;
+  const stepDone3 = isFinal;
   const steps: Array<{ label: string; cls: string; current?: boolean }> = [
-    { label: 'Đã nộp hồ sơ', cls: stepDone1 ? 'done' : 'now', current: app.status === 'SUBMITTED' },
     {
-      label: app.status === 'NEED_SUPPLEMENT' ? 'Bổ sung thông tin' : 'Khoa rà soát',
-      cls: app.status === 'NEED_SUPPLEMENT' ? 'warn now' : stepDone2 ? 'done' : app.status === 'UNDER_REVIEW' ? 'now' : '',
-      current: app.status === 'NEED_SUPPLEMENT' || (app.status === 'UNDER_REVIEW' && !app.facultyReviewedAt),
+      label: app.status === 'DRAFT' ? 'Bản nháp' : 'Đã nộp hồ sơ',
+      cls: stepDone1 ? 'done' : 'now',
+      current: app.status === 'DRAFT' || app.status === 'SUBMITTED',
+    },
+    {
+      label: app.status === 'NEEDS_INFO' ? 'Bổ sung thông tin' : 'Khoa rà soát',
+      cls: app.status === 'NEEDS_INFO' ? 'warn now' : stepDone2 ? 'done' : app.status === 'SUBMITTED' ? 'now' : '',
+      current: app.status === 'NEEDS_INFO',
     },
     {
       label: 'Đoàn trường xét duyệt',
-      cls: stepDone3 ? 'done' : (app.status === 'UNDER_REVIEW' && app.facultyReviewedAt) ? 'now' : '',
-      current: app.status === 'UNDER_REVIEW' && Boolean(app.facultyReviewedAt),
+      cls: stepDone3 ? 'done' : app.status === 'FACULTY_REVIEWED' ? 'now' : '',
+      current: app.status === 'FACULTY_REVIEWED',
     },
     {
       label: app.status === 'REJECTED' ? 'Chưa đạt' : 'Hoàn tất (Đạt)',
       cls: app.status === 'APPROVED' ? 'done' : app.status === 'REJECTED' ? 'err' : '',
-      current: app.status === 'APPROVED' || app.status === 'REJECTED',
+      current: isFinal,
     },
   ];
 
@@ -154,8 +156,8 @@ export function HonorApplicationDetail() {
             <span className="mono">{app.mssv}</span> · {app.fullName}
           </h1>
           <p className="sub">
-            <span className="mono">{app.honorCode}</span> · {app.honorTitle}
-            {app.academicYearName ? ` · ${app.academicYearName}` : ''} · {app.facultyName ?? '—'}{' '}
+            <span className="mono">{app.titleCode}</span> · {app.titleName}
+            {app.academicYearName ? ` · ${app.academicYearName}` : ''} · {app.facultyName ?? '—'} · Lớp {app.className}{' '}
             <HonorStatusBadge status={app.status} />{' '}
             {locked && <span className="badge draft">Danh hiệu đã khóa sổ</span>}
           </p>
@@ -192,7 +194,7 @@ export function HonorApplicationDetail() {
         </div>
       )}
 
-      {app.status === 'NEED_SUPPLEMENT' && (
+      {app.status === 'NEEDS_INFO' && (
         <div className="error" role="status">
           <b>Hồ sơ đang yêu cầu bổ sung thông tin.</b>{' '}
           {app.decisionNote || app.facultyNote || 'Xem nhận xét ở từng tiêu chí bên dưới.'}
@@ -237,8 +239,9 @@ export function HonorApplicationDetail() {
             <dl className="kv">
               <dt>MSSV</dt><dd className="mono">{app.mssv}</dd>
               <dt>Họ tên</dt><dd>{app.fullName}</dd>
+              <dt>Lớp</dt><dd>{app.className}</dd>
               <dt>Khoa</dt><dd>{app.facultyName ?? '—'}</dd>
-              <dt>Nộp lúc</dt><dd>{fmt(app.submittedAt)}</dd>
+              <dt>Nộp lúc</dt><dd>{app.submittedAt ? fmt(app.submittedAt) : 'Chưa nộp (bản nháp)'}</dd>
               <dt>Mã truy cập</dt>
               <dd>
                 {app.hasAccessCode ? 'Đã cấp (mã cũ chỉ xem 1 lần)' : 'Chưa có'}
@@ -295,25 +298,25 @@ export function HonorApplicationDetail() {
               Lưu trích dẫn thành tích tiêu biểu phục vụ xuất giấy khen và ấn phẩm tuyên dương.
             </p>
             {isSchool && !locked ? (
-              <form onSubmit={saveCitation}>
+              <form onSubmit={saveHighlight}>
                 <label className="field" style={{ marginBottom: 10 }}>
                   <span>Nội dung vinh danh</span>
                   <textarea
                     rows={3}
-                    maxLength={2000}
+                    maxLength={1000}
                     placeholder="Ví dụ: Đạt danh hiệu Sinh viên 5 tốt cấp Trường, tích cực trong hoạt động tình nguyện khoa CNTT..."
-                    value={citationDraft}
-                    onChange={(e) => { setCitationDraft(e.target.value); setCitationMsg(''); }}
+                    value={highlightDraft}
+                    onChange={(e) => { setHighlightDraft(e.target.value); setHighlightMsg(''); }}
                   />
                 </label>
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <button type="submit" className="btn primary" disabled={busy}>Lưu nội dung vinh danh</button>
-                  {citationMsg && <span className="badge ok" role="status">{citationMsg}</span>}
+                  {highlightMsg && <span className="badge ok" role="status">{highlightMsg}</span>}
                 </div>
               </form>
             ) : (
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-                {app.citationText || <span className="sub">Chưa soạn nội dung vinh danh.</span>}
+                {app.honorHighlight || <span className="sub">Chưa soạn nội dung vinh danh.</span>}
               </p>
             )}
           </div>
@@ -332,9 +335,9 @@ export function HonorApplicationDetail() {
               </dd>
               <dt>Đoàn trường chốt</dt>
               <dd>
-                {app.decidedAt ? (
+                {app.reviewedAt ? (
                   <>
-                    <HonorStatusBadge status={app.status} /> · <b>{fmt(app.decidedAt)}</b>
+                    <HonorStatusBadge status={app.status} /> · <b>{fmt(app.reviewedAt)}</b>
                     {app.decisionNote && <div style={{ marginTop: 4 }}>{app.decisionNote}</div>}
                   </>
                 ) : <span className="sub">Chưa có quyết định cuối</span>}
@@ -349,7 +352,7 @@ export function HonorApplicationDetail() {
               {[...app.logs].reverse().map((l) => (
                 <li key={l.id}>
                   <div>
-                    <b>{HONOR_LOG_ACTION[l.action] ?? l.action}</b>
+                    <b>{statusText(l.toStatus)}</b>
                     {l.criterionId && criterionNames.get(l.criterionId) && (
                       <span className="sub"> · {criterionNames.get(l.criterionId)}</span>
                     )}
@@ -357,9 +360,9 @@ export function HonorApplicationDetail() {
                   <div className="when">
                     {l.actorName ?? (l.actorType === 'STUDENT' ? 'Sinh viên' : 'Hệ thống')} · {fmt(l.createdAt)}
                   </div>
-                  {(l.fromStatus || l.toStatus) && l.fromStatus !== l.toStatus && (
+                  {l.fromStatus && l.fromStatus !== l.toStatus && (
                     <div className="sub" style={{ margin: '2px 0' }}>
-                      {l.fromStatus ? `${statusText(l.fromStatus)} → ` : ''}{l.toStatus ? statusText(l.toStatus) : ''}
+                      {statusText(l.fromStatus)} → {statusText(l.toStatus)}
                     </div>
                   )}
                   {l.comment && <div style={{ marginTop: 2 }}>{l.comment}</div>}
@@ -387,17 +390,17 @@ export function HonorApplicationDetail() {
 
       {dlg === 'decide' && (
         <DecideDialog
-          initialCitation={citationDraft}
+          initialHighlight={highlightDraft}
           failedHard={hardFails}
           onClose={() => setDlg(null)}
-          onSubmit={async (decision, note, citationText) => {
+          onSubmit={async (decision, note, honorHighlight) => {
             const updated = await api<DetailDto>('POST', `/admin/honors/applications/${app.id}/decide`, {
               decision,
               ...(note ? { note } : {}),
-              citationText: citationText || null,
+              honorHighlight: honorHighlight || null,
             });
             setApp(updated);
-            setCitationDraft(updated.citationText ?? '');
+            setHighlightDraft(updated.honorHighlight ?? '');
             setNotice(`Đã kết luận hồ sơ: ${HONOR_APP_STATUS[decision][0]}.`);
           }}
         />
@@ -435,7 +438,7 @@ export function HonorApplicationDetail() {
                 <b>{lightbox.file.originalName}</b>
                 <span className="sub">
                   {' '}· {Math.max(1, Math.round(lightbox.file.sizeBytes / 1024))} KB ·{' '}
-                  {lightbox.file.uploadedByType === 'STUDENT' ? 'Sinh viên tải lên' : 'Cán bộ tải lên'} · {fmt(lightbox.file.createdAt)}
+                  {lightbox.file.uploadedBy ? 'Cán bộ tải lên' : 'Sinh viên tải lên'} · {fmt(lightbox.file.createdAt)}
                 </span>
               </div>
               <div className="row">
@@ -453,7 +456,7 @@ export function HonorApplicationDetail() {
 
 function statusText(code: string): string {
   return (HONOR_APP_STATUS as Record<string, [string, string]>)[code]?.[0]
-    ?? (code === 'PASSED' ? 'Đạt' : code === 'FAILED' ? 'Chưa đạt' : code === 'SUPPLEMENT_REQUIRED' ? 'Bổ sung thông tin' : code === 'PENDING' ? 'Chờ chấm' : code);
+    ?? (code === 'PASSED' ? 'Đạt' : code === 'FAILED' ? 'Chưa đạt' : code === 'NEEDS_INFO' ? 'Bổ sung thông tin' : code === 'PENDING' ? 'Chờ chấm' : code);
 }
 
 interface CriterionBlockProps {
@@ -465,7 +468,7 @@ interface CriterionBlockProps {
   onReload: () => Promise<void>;
   onError: (msg: string) => void;
   onPreview: (url: string, file: HonorEvidenceFile) => void;
-  onDeleteEvidence: (fileId: string) => Promise<void>;
+  onDeleteEvidence: (evidenceId: string) => Promise<void>;
 }
 
 function CriterionBlock({
@@ -475,29 +478,29 @@ function CriterionBlock({
   const [reviewStatus, setReviewStatus] = useState<Exclude<CriterionReviewStatus, 'PENDING'>>(
     entry && entry.reviewStatus !== 'PENDING' ? entry.reviewStatus : 'PASSED',
   );
-  const [comment, setComment] = useState(entry?.reviewComment ?? '');
+  const [reviewNote, setReviewNote] = useState(entry?.reviewNote ?? '');
   const [localErr, setLocalErr] = useState('');
   const [busy, setBusy] = useState(false);
 
   const [editingEntry, setEditingEntry] = useState(false);
-  const [description, setDescription] = useState(entry?.description ?? '');
-  const [achievedOn, setAchievedOn] = useState(entry?.achievedOn ?? '');
+  const [content, setContent] = useState(entry?.content ?? '');
+  const [achievedPeriod, setAchievedPeriod] = useState(entry?.achievedPeriod ?? '');
   const [confirmingUnit, setConfirmingUnit] = useState(entry?.confirmingUnit ?? '');
   const [entryNote, setEntryNote] = useState(entry?.note ?? '');
 
   useEffect(() => {
     if (!entry) return;
     setReviewStatus(entry.reviewStatus !== 'PENDING' ? entry.reviewStatus : 'PASSED');
-    setComment(entry.reviewComment ?? '');
-    setDescription(entry.description);
-    setAchievedOn(entry.achievedOn);
+    setReviewNote(entry.reviewNote ?? '');
+    setContent(entry.content);
+    setAchievedPeriod(entry.achievedPeriod);
     setConfirmingUnit(entry.confirmingUnit);
     setEntryNote(entry.note ?? '');
   }, [entry]);
 
   async function submitReview(e: FormEvent) {
     e.preventDefault();
-    if (reviewStatus !== 'PASSED' && !comment.trim()) {
+    if (reviewStatus !== 'PASSED' && !reviewNote.trim()) {
       setLocalErr('Cần nhập nhận xét khi chấm Chưa đạt hoặc Bổ sung thông tin.');
       return;
     }
@@ -508,7 +511,7 @@ function CriterionBlock({
       const updated = await api<DetailDto>(
         'POST',
         `/admin/honors/applications/${appId}/criteria/${c.criterionId}/review`,
-        { status: reviewStatus, ...(comment.trim() ? { comment: comment.trim() } : {}) },
+        { status: reviewStatus, ...(reviewNote.trim() ? { reviewNote: reviewNote.trim() } : {}) },
       );
       onUpdated(updated);
     } catch (err) {
@@ -527,8 +530,8 @@ function CriterionBlock({
         'PUT',
         `/admin/honors/applications/${appId}/criteria/${c.criterionId}`,
         {
-          description: description.trim(),
-          achievedOn,
+          content: content.trim(),
+          achievedPeriod: achievedPeriod.trim(),
           confirmingUnit: confirmingUnit.trim(),
           note: entryNote.trim() || null,
         },
@@ -565,18 +568,17 @@ function CriterionBlock({
   }
 
   const disabled = busy || parentBusy;
+  const tcCode = `TC${c.sortOrder}`;
 
   return (
-    <section className="honor-criterion" aria-label={`Tiêu chí ${c.code}`}>
+    <section className="honor-criterion" aria-label={`Tiêu chí ${tcCode}`}>
       <div className="honor-criterion-head">
         <div>
-          <b><span className="mono">{c.code}</span> · {c.title}</b>
+          <b><span className="mono">{tcCode}</span> · {c.name}</b>
           <div style={{ marginTop: 4 }} className="row">
-            <span className={`badge ${c.isRequired ? 'info' : 'draft'}`}>
-              {c.isRequired ? 'Tiêu chí cứng' : 'Khuyến khích'}
+            <span className={`badge ${c.isHard ? 'err' : c.isRequired ? 'info' : 'draft'}`}>
+              {c.isHard ? 'Tiêu chí cứng' : c.isRequired ? 'Tiêu chí thường' : 'Khuyến khích'}
             </span>
-            {c.requiresEvidence && <span className="badge wait">Cần ảnh minh chứng</span>}
-            <span className="badge draft">{CRITERION_TYPE_LABEL[c.type]}</span>
           </div>
         </div>
         <div>
@@ -584,7 +586,7 @@ function CriterionBlock({
         </div>
       </div>
 
-      {c.criterionDescription && <p className="sub" style={{ marginBottom: 8 }}>{c.criterionDescription}</p>}
+      {c.description && <p className="sub" style={{ marginBottom: 8 }}>{c.description}</p>}
 
       {localErr && <div className="error" role="alert">{localErr}</div>}
 
@@ -600,17 +602,17 @@ function CriterionBlock({
       {editingEntry && (
         <form onSubmit={saveEntry} className="honor-review-box" style={{ marginBottom: 10 }}>
           <label className="field">
-            <span>Mô tả thành tích / đáp ứng *</span>
-            <textarea rows={2} required value={description} onChange={(e) => setDescription(e.target.value)} />
+            <span>Nội dung đáp ứng *</span>
+            <textarea rows={2} required value={content} onChange={(e) => setContent(e.target.value)} />
           </label>
           <div className="grid2">
             <label className="field">
-              <span>Ngày đạt *</span>
-              <input type="date" required value={achievedOn} onChange={(e) => setAchievedOn(e.target.value)} />
+              <span>Thời gian đạt *</span>
+              <input required maxLength={120} value={achievedPeriod} onChange={(e) => setAchievedPeriod(e.target.value)} />
             </label>
             <label className="field">
               <span>Đơn vị xác nhận *</span>
-              <input required value={confirmingUnit} onChange={(e) => setConfirmingUnit(e.target.value)} />
+              <input required maxLength={200} value={confirmingUnit} onChange={(e) => setConfirmingUnit(e.target.value)} />
             </label>
           </div>
           <label className="field">
@@ -627,20 +629,20 @@ function CriterionBlock({
       {entry && !editingEntry && (
         <>
           <dl className="kv" style={{ marginBottom: 10 }}>
-            <dt>Khai báo</dt><dd>{entry.description}</dd>
-            <dt>Ngày đạt</dt><dd>{dmy(entry.achievedOn)}</dd>
+            <dt>Khai báo</dt><dd>{entry.content}</dd>
+            <dt>Thời gian đạt</dt><dd>{entry.achievedPeriod}</dd>
             <dt>Đơn vị xác nhận</dt><dd>{entry.confirmingUnit}</dd>
             {entry.note && <><dt>Ghi chú SV</dt><dd>{entry.note}</dd></>}
           </dl>
 
           <div style={{ marginBottom: 10 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <b style={{ fontSize: 14 }}>Ảnh minh chứng ({entry.evidenceFiles.length}/{c.maxFiles})</b>
+              <b style={{ fontSize: 14 }}>Ảnh minh chứng ({entry.evidences.length}/{c.maxFiles})</b>
               <div className="row">
                 {!locked && (
                   <button type="button" className="link" onClick={() => setEditingEntry(true)}>Sửa nội dung</button>
                 )}
-                {!locked && entry.evidenceFiles.length < c.maxFiles && (
+                {!locked && entry.evidences.length < c.maxFiles && (
                   <label className="btn" style={{ padding: '5px 10px', fontSize: 13 }}>
                     + Tải ảnh
                     <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={handleUpload} disabled={disabled} />
@@ -648,13 +650,11 @@ function CriterionBlock({
                 )}
               </div>
             </div>
-            {entry.evidenceFiles.length === 0 ? (
-              <p className="sub" style={{ margin: '4px 0 0' }}>
-                {c.requiresEvidence ? 'Chưa có ảnh minh chứng (bắt buộc để chốt Đạt).' : 'Chưa có ảnh minh chứng.'}
-              </p>
+            {entry.evidences.length === 0 ? (
+              <p className="sub" style={{ margin: '4px 0 0' }}>Chưa có ảnh minh chứng.</p>
             ) : (
               <div className="evidence-grid">
-                {entry.evidenceFiles.map((f) => (
+                {entry.evidences.map((f) => (
                   <EvidenceThumb
                     key={f.id}
                     file={f}
@@ -669,7 +669,7 @@ function CriterionBlock({
 
           {!locked ? (
             <form onSubmit={submitReview} className="honor-review-box">
-              <div className="review-pills" role="group" aria-label={`Trạng thái tiêu chí ${c.code}`}>
+              <div className="review-pills" role="group" aria-label={`Trạng thái tiêu chí ${tcCode}`}>
                 <button
                   type="button"
                   className={`review-pill ok${reviewStatus === 'PASSED' ? ' on' : ''}`}
@@ -680,9 +680,9 @@ function CriterionBlock({
                 </button>
                 <button
                   type="button"
-                  className={`review-pill wait${reviewStatus === 'SUPPLEMENT_REQUIRED' ? ' on' : ''}`}
-                  aria-pressed={reviewStatus === 'SUPPLEMENT_REQUIRED'}
-                  onClick={() => { setReviewStatus('SUPPLEMENT_REQUIRED'); setLocalErr(''); }}
+                  className={`review-pill wait${reviewStatus === 'NEEDS_INFO' ? ' on' : ''}`}
+                  aria-pressed={reviewStatus === 'NEEDS_INFO'}
+                  onClick={() => { setReviewStatus('NEEDS_INFO'); setLocalErr(''); }}
                 >
                   Bổ sung thông tin
                 </button>
@@ -699,10 +699,10 @@ function CriterionBlock({
                 <label className="field" style={{ flex: 1, marginBottom: 0 }}>
                   <span>Nhận xét tiêu chí {reviewStatus !== 'PASSED' ? '*' : '(không bắt buộc)'}</span>
                   <input
-                    value={comment}
+                    value={reviewNote}
                     maxLength={1000}
                     placeholder="Nhận xét chi tiết gửi Khoa / Sinh viên"
-                    onChange={(e) => setComment(e.target.value)}
+                    onChange={(e) => setReviewNote(e.target.value)}
                   />
                 </label>
                 <button type="submit" className="btn primary" disabled={disabled}>Lưu đánh giá</button>
@@ -712,9 +712,9 @@ function CriterionBlock({
               )}
             </form>
           ) : (
-            entry.reviewComment && (
+            entry.reviewNote && (
               <div className="honor-review-box">
-                <b>Nhận xét:</b> {entry.reviewComment}
+                <b>Nhận xét:</b> {entry.reviewNote}
               </div>
             )
           )}
@@ -811,7 +811,7 @@ function FacultyReviewDialog({
     <Dialog title="Khoa rà soát hồ sơ" onClose={onClose}>
       <form onSubmit={submit}>
         {error && <div className="error" role="alert">{error}</div>}
-        {(['RECOMMEND_APPROVE', 'NEED_SUPPLEMENT', 'RECOMMEND_REJECT'] as const).map((k) => (
+        {(['RECOMMEND_APPROVE', 'NEEDS_INFO', 'RECOMMEND_REJECT'] as const).map((k) => (
           <label key={k} className="check">
             <input type="radio" name="facultyResult" value={k} checked={result === k} onChange={() => setResult(k)} />
             <span>{FACULTY_REVIEW_LABEL[k]}</span>
@@ -833,16 +833,16 @@ function FacultyReviewDialog({
 }
 
 function DecideDialog({
-  initialCitation, failedHard, onClose, onSubmit,
+  initialHighlight, failedHard, onClose, onSubmit,
 }: {
-  initialCitation: string;
+  initialHighlight: string;
   failedHard: HonorApplicationCriterionDetail[];
   onClose: () => void;
-  onSubmit: (decision: HonorDecision, note: string, citationText: string) => Promise<void>;
+  onSubmit: (decision: HonorDecision, note: string, honorHighlight: string) => Promise<void>;
 }) {
-  const [decision, setDecision] = useState<HonorDecision>(failedHard.length === 0 ? 'APPROVED' : 'NEED_SUPPLEMENT');
+  const [decision, setDecision] = useState<HonorDecision>(failedHard.length === 0 ? 'APPROVED' : 'NEEDS_INFO');
   const [note, setNote] = useState('');
-  const [citationText, setCitationText] = useState(initialCitation);
+  const [honorHighlight, setHonorHighlight] = useState(initialHighlight);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const needNote = decision !== 'APPROVED';
@@ -856,7 +856,7 @@ function DecideDialog({
     setBusy(true);
     setError('');
     try {
-      await onSubmit(decision, note.trim(), citationText.trim());
+      await onSubmit(decision, note.trim(), honorHighlight.trim());
       onClose();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không lưu được quyết định.');
@@ -873,7 +873,7 @@ function DecideDialog({
           <span>Đạt — Công nhận danh hiệu</span>
         </label>
         <label className="check">
-          <input type="radio" name="decision" value="NEED_SUPPLEMENT" checked={decision === 'NEED_SUPPLEMENT'} onChange={() => setDecision('NEED_SUPPLEMENT')} />
+          <input type="radio" name="decision" value="NEEDS_INFO" checked={decision === 'NEEDS_INFO'} onChange={() => setDecision('NEEDS_INFO')} />
           <span>Bổ sung thông tin — Yêu cầu hoàn thiện</span>
         </label>
         <label className="check">
@@ -883,7 +883,7 @@ function DecideDialog({
 
         {decision === 'APPROVED' && failedHard.length > 0 && (
           <div className="error">
-            Còn {failedHard.length} tiêu chí cứng chưa đạt hoặc thiếu ảnh minh chứng: {failedHard.map((c) => c.title).join(', ')}.
+            Còn {failedHard.length} tiêu chí cứng chưa đạt: {failedHard.map((c) => c.name).join(', ')}.
           </div>
         )}
 
@@ -893,7 +893,7 @@ function DecideDialog({
         </label>
         <label className="field">
           <span>Nội dung vinh danh (CN 4 — giấy khen / ấn phẩm)</span>
-          <textarea rows={2} maxLength={2000} value={citationText} onChange={(e) => setCitationText(e.target.value)} />
+          <textarea rows={2} maxLength={1000} value={honorHighlight} onChange={(e) => setHonorHighlight(e.target.value)} />
         </label>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={onClose}>Hủy</button>

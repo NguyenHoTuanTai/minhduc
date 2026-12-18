@@ -488,24 +488,21 @@ export interface ActivityStats {
   byMonth: ActivityGroup[];
 }
 
-// ---------- khen thuong / tuyen duong (CN 2.1, 2.2, 2.3) ----------
+// ---------- khen thuong / tuyen duong (M1 10 bang honor_*) ----------
 
-export type HonorApplicationStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'NEED_SUPPLEMENT' | 'APPROVED' | 'REJECTED';
-export type CriterionReviewStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'SUPPLEMENT_REQUIRED';
-export type CriterionType = 'ACHIEVEMENT' | 'DOCUMENT' | 'PARTICIPATION' | 'OTHER';
-export type FacultyReviewResult = 'RECOMMEND_APPROVE' | 'RECOMMEND_REJECT' | 'NEED_SUPPLEMENT';
-export type HonorDecision = 'APPROVED' | 'REJECTED' | 'NEED_SUPPLEMENT';
+export type HonorApplicationStatus = 'DRAFT' | 'SUBMITTED' | 'FACULTY_REVIEWED' | 'NEEDS_INFO' | 'APPROVED' | 'REJECTED';
+export type CriterionReviewStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'NEEDS_INFO';
+export type FacultyReviewResult = 'RECOMMEND_APPROVE' | 'RECOMMEND_REJECT' | 'NEEDS_INFO';
+export type HonorDecision = 'APPROVED' | 'REJECTED' | 'NEEDS_INFO';
 
 export interface HonorCriterionSummary {
   id: string;
-  code: string;
-  title: string;
-  description: string | null;
-  type: CriterionType;
-  isRequired: boolean;
-  requiresEvidence: boolean;
-  maxFiles: number;
   sortOrder: number;
+  name: string;
+  description: string | null;
+  isRequired: boolean;
+  isHard: boolean;
+  maxFiles: number;
 }
 
 export interface HonorSummary {
@@ -513,10 +510,11 @@ export interface HonorSummary {
   academicYearId: string;
   academicYearName: string | null;
   code: string;
-  title: string;
+  name: string;
   description: string | null;
-  openAt: string;
-  closeAt: string;
+  submissionOpenAt: string | null;
+  submissionCloseAt: string | null;
+  reviewCloseAt: string | null;
   isLocked: boolean;
   lockedAt: string | null;
   criteria: HonorCriterionSummary[];
@@ -524,34 +522,34 @@ export interface HonorSummary {
 
 export interface HonorEvidenceFile {
   id: string;
+  fileId: string;
   originalName: string;
   mimeType: string;
   sizeBytes: number;
   logicalPath: string;
-  uploadedByType: 'STUDENT' | 'ADMIN';
+  uploadedBy: string | null;
   createdAt: string;
 }
 
 export interface HonorCriterionEntry {
   id: string;
-  description: string;
-  achievedOn: string;
+  content: string;
+  achievedPeriod: string;
   confirmingUnit: string;
   note: string | null;
   reviewStatus: CriterionReviewStatus;
-  reviewComment: string | null;
+  reviewNote: string | null;
   reviewedAt: string | null;
-  evidenceFiles: HonorEvidenceFile[];
+  evidences: HonorEvidenceFile[];
 }
 
 export interface HonorApplicationCriterionDetail {
   criterionId: string;
-  code: string;
-  title: string;
-  criterionDescription: string | null;
-  type: CriterionType;
+  sortOrder: number;
+  name: string;
+  description: string | null;
   isRequired: boolean;
-  requiresEvidence: boolean;
+  isHard: boolean;
   maxFiles: number;
   entry: HonorCriterionEntry | null;
 }
@@ -559,11 +557,11 @@ export interface HonorApplicationCriterionDetail {
 export interface HonorReviewLogItem {
   id: string;
   criterionId: string | null;
+  actorId: string | null;
   actorType: 'STUDENT' | 'ADMIN';
   actorName: string | null;
-  action: string;
   fromStatus: string | null;
-  toStatus: string | null;
+  toStatus: string;
   comment: string | null;
   createdAt: string;
 }
@@ -580,40 +578,45 @@ export interface HonorStudentReference {
 
 export interface HonorApplicationSummary {
   id: string;
-  honorId: string;
-  honorCode: string;
-  honorTitle: string;
-  honorLocked: boolean;
+  titleId: string;
+  titleCode: string;
+  titleName: string;
+  academicYearName: string | null;
+  isLocked: boolean;
   mssv: string;
   fullName: string;
+  className: string;
   facultyUnitId: string;
   facultyName: string | null;
   status: HonorApplicationStatus;
-  submittedAt: string;
-  facultyReviewedAt: string | null;
-  decidedAt: string | null;
-  citationText: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  honorHighlight: string | null;
+  createdAt: string;
 }
 
 export interface HonorApplicationDetail {
   id: string;
-  honorId: string;
-  honorCode: string;
-  honorTitle: string;
+  titleId: string;
+  titleCode: string;
+  titleName: string;
   academicYearName: string | null;
-  honorLocked: boolean;
-  closeAt: string | null;
+  isLocked: boolean;
+  submissionCloseAt: string | null;
+  reviewCloseAt: string | null;
+  profileId: string;
   mssv: string;
   fullName: string;
+  className: string;
   facultyUnitId: string;
   facultyName: string | null;
   status: HonorApplicationStatus;
-  submittedAt: string;
+  submittedAt: string | null;
   facultyReviewedAt: string | null;
   facultyNote: string | null;
-  decidedAt: string | null;
+  reviewedAt: string | null;
   decisionNote: string | null;
-  citationText: string | null;
+  honorHighlight: string | null;
   hasAccessCode?: boolean;
   accessCodeLockedUntil?: string | null;
   studentReference?: HonorStudentReference;
