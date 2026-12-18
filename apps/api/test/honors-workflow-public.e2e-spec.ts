@@ -148,13 +148,15 @@ describe('Tuyen duong & Cong sinh vien Public - Schema M1 (CN 2.2, 2.3)', () => 
     expect(fileRow.logical_path).toContain(`${mssv}/2026-2027/SV5T/tc-1/`);
 
     // Toi da 5 anh / tieu chi
+    let lastExtraId = '';
     for (let i = 0; i < 4; i++) {
-      await request(app.getHttpServer())
+      const ex = await request(app.getHttpServer())
         .post(`/api/public/honors/applications/${app1Id}/criteria/${c1}/evidence`)
         .field('mssv', mssv)
         .field('accessCode', code1)
         .attach('file', VALID_PNG, `extra-${i}.png`)
         .expect(201);
+      lastExtraId = ex.body.id as string;
     }
     await request(app.getHttpServer())
       .post(`/api/public/honors/applications/${app1Id}/criteria/${c1}/evidence`)
@@ -162,6 +164,8 @@ describe('Tuyen duong & Cong sinh vien Public - Schema M1 (CN 2.2, 2.3)', () => 
       .field('accessCode', code1)
       .attach('file', VALID_PNG, 'overflow.png')
       .expect(400);
+    // Xoa bot 1 anh qua admin API -> ghi HonorReviewLog + AuditService (HONOR_EVIDENCE_DELETE)
+    await as(app, cntt).del(`/api/admin/honors/evidence/${lastExtraId}`).expect(204);
 
     // 4. Chan trung cung 1 danh hieu; nop danh hieu thu 2 can dung AccessCode cu va khong cap lai ma moi
     await request(app.getHttpServer())
@@ -299,6 +303,8 @@ describe('Tuyen duong & Cong sinh vien Public - Schema M1 (CN 2.2, 2.3)', () => 
       .expect(200);
     expect(decided.body.status).toBe('APPROVED');
     expect(decided.body.honorHighlight).toContain('Sinh viên 5 Tốt');
+    expect(decided.body.logs.some((l: any) => l.comment?.includes('Thay thế ảnh minh chứng: bangdiem-ro.png'))).toBe(true);
+    expect(decided.body.logs.some((l: any) => l.comment?.includes('Xóa ảnh minh chứng: extra-3.png'))).toBe(true);
     expect(decided.body.logs.some((l: any) => l.toStatus === 'FACULTY_REVIEWED' && l.actorName)).toBe(true);
     expect(decided.body.logs.some((l: any) => l.toStatus === 'APPROVED' && l.actorId)).toBe(true);
 
@@ -315,8 +321,9 @@ describe('Tuyen duong & Cong sinh vien Public - Schema M1 (CN 2.2, 2.3)', () => 
       .send({ honorHighlight: 'Unauthorized' })
       .expect(403);
 
-    // Thong bao chuong cho Khoa ra soat va Doan truong chot
+    // Thong bao chuong cho bo sung, Khoa ra soat va Doan truong chot
     const adminNotifs = await as(app, admin).get('/api/admin/notifications').expect(200);
+    expect(adminNotifs.body.items.some((n: any) => n.type === 'HONOR_SUPPLEMENT_SUBMITTED')).toBe(true);
     expect(adminNotifs.body.items.some((n: any) => n.type === 'HONOR_FACULTY_REVIEWED')).toBe(true);
     const cnttNotifsAfterDecide = await as(app, cntt).get('/api/admin/notifications').expect(200);
     expect(cnttNotifsAfterDecide.body.items.some((n: any) => n.type === 'HONOR_DECIDED')).toBe(true);
@@ -329,6 +336,19 @@ describe('Tuyen duong & Cong sinh vien Public - Schema M1 (CN 2.2, 2.3)', () => 
     const code2 = reissue.body.accessCode as string;
     expect(code2).toMatch(/^[A-Z0-9]{8}$/);
     expect(code2).not.toBe(code1);
+
+    // Kiem tra nhat ky AuditService (audit_logs) da ghi day du cac thao tac xet duyet & cap lai ma
+    const auditActions = (await ds.query('SELECT DISTINCT action FROM audit_logs')).map((r: any) => r.action);
+    expect(auditActions).toEqual(
+      expect.arrayContaining([
+        'HONOR_CRITERION_REVIEW',
+        'HONOR_EVIDENCE_DELETE',
+        'HONOR_FACULTY_REVIEW',
+        'HONOR_APPLICATION_DECIDE',
+        'HONOR_HIGHLIGHT_UPDATE',
+        'HONOR_ACCESS_CODE_REISSUE',
+      ]),
+    );
 
     await request(app.getHttpServer())
       .post('/api/public/honors/lookup')

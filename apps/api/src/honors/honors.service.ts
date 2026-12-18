@@ -2,7 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { DataSource, In } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { AcademicYear } from '../activities/entities/academic-year.entity';
 import { NotificationsService } from '../activities/notifications.service';
 import { AuditService } from '../audit/audit.service';
@@ -279,13 +279,9 @@ export class HonorsService {
         });
 
         if (initialStatus === 'SUBMITTED') {
-          const recipients = [
-            ...(await this.notify.unitManagers(m, resolvedFaculty)),
-            ...(await this.notify.admins(m)),
-          ];
           await this.notify.send(
             m,
-            recipients,
+            await this.notifyFacultyAndAdmins(m, resolvedFaculty),
             opts.actor?.id ?? '',
             'HONOR_APP_SUBMITTED',
             `Hồ sơ tuyên dương mới: ${resolvedName} (${mssv}) đăng ký ${title.name}`,
@@ -607,13 +603,9 @@ export class HonorsService {
       });
 
       if (!opts.actor && existing?.reviewStatus === 'NEEDS_INFO') {
-        const recipients = [
-          ...(await this.notify.unitManagers(m, app.facultyUnitId)),
-          ...(await this.notify.admins(m)),
-        ];
         await this.notify.send(
           m,
-          recipients,
+          await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
           '',
           'HONOR_SUPPLEMENT_SUBMITTED',
           `Sinh viên ${profile.mssv} đã bổ sung thông tin hồ sơ ${title.name}`,
@@ -697,13 +689,9 @@ export class HonorsService {
           await m.update(HonorApplication, { id: applicationId }, { status: 'SUBMITTED', submittedAt: app.submittedAt ?? now });
         }
 
-        const recipients = [
-          ...(await this.notify.unitManagers(m, app.facultyUnitId)),
-          ...(await this.notify.admins(m)),
-        ];
         await this.notify.send(
           m,
-          recipients,
+          await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
           '',
           'HONOR_SUPPLEMENT_SUBMITTED',
           `Sinh viên ${profile.mssv} đã tải bổ sung ảnh minh chứng cho ${title.name}`,
@@ -772,7 +760,9 @@ export class HonorsService {
         caption: storedMeta.originalName,
       });
 
-      if (!opts.actor && ctx.entry.reviewStatus === 'NEEDS_INFO') {
+      const wasNeedsInfo = ctx.entry.reviewStatus === 'NEEDS_INFO';
+      const nextCriterionStatus = !opts.actor && wasNeedsInfo ? 'PENDING' : ctx.entry.reviewStatus;
+      if (!opts.actor && wasNeedsInfo) {
         await m.update(HonorCriterionEntry, { id: ctx.entry.id }, { reviewStatus: 'PENDING' });
         const stillNeed = await m.count(HonorCriterionEntry, {
           where: { applicationId: ctx.app.id, reviewStatus: 'NEEDS_INFO' },
@@ -780,7 +770,28 @@ export class HonorsService {
         if (stillNeed === 0 && ctx.app.status === 'NEEDS_INFO') {
           await m.update(HonorApplication, { id: ctx.app.id }, { status: 'SUBMITTED', submittedAt: ctx.app.submittedAt ?? now });
         }
+
+        await this.notify.send(
+          m,
+          await this.notifyFacultyAndAdmins(m, ctx.app.facultyUnitId),
+          '',
+          'HONOR_SUPPLEMENT_SUBMITTED',
+          `Sinh viên ${ctx.profile.mssv} đã thay thế ảnh minh chứng bổ sung cho ${ctx.title.name}`,
+          'honor_application',
+          ctx.app.id,
+        );
       }
+
+      await m.insert(HonorReviewLog, {
+        id: randomUUID(),
+        applicationId: ctx.app.id,
+        criterionId: ctx.criterion.id,
+        actorId: opts.actor?.id ?? null,
+        fromStatus: ctx.entry.reviewStatus,
+        toStatus: nextCriterionStatus,
+        comment: `Thay thế ảnh minh chứng: ${storedMeta.originalName}`,
+        createdAt: now,
+      });
 
       const refsLeft = await m.count(HonorEvidence, { where: { fileId: oldFileId } });
       if (refsLeft === 0) {
@@ -818,6 +829,16 @@ export class HonorsService {
 
     await this.ds.transaction(async (m) => {
       await m.delete(HonorEvidence, { id: evidenceId });
+      await m.insert(HonorReviewLog, {
+        id: randomUUID(),
+        applicationId: ctx.app.id,
+        criterionId: ctx.criterion.id,
+        actorId: opts.actor?.id ?? null,
+        fromStatus: ctx.entry.reviewStatus,
+        toStatus: ctx.entry.reviewStatus,
+        comment: `Xóa ảnh minh chứng: ${ctx.evidence.caption || ctx.file.logicalPath.split('/').pop() || 'minh-chung'}`,
+        createdAt: now,
+      });
       const refsLeft = await m.count(HonorEvidence, { where: { fileId: ctx.evidence.fileId } });
       if (refsLeft === 0) {
         await m.delete(HonorFile, { id: ctx.evidence.fileId });
@@ -914,7 +935,7 @@ export class HonorsService {
 
       const recipients =
         dto.status === 'NEEDS_INFO'
-          ? [...(await this.notify.unitManagers(m, app.facultyUnitId)), ...(await this.notify.admins(m))]
+          ? await this.notifyFacultyAndAdmins(m, app.facultyUnitId)
           : actor.role === 'FACULTY_MANAGER'
             ? await this.notify.admins(m)
             : await this.notify.unitManagers(m, app.facultyUnitId);
@@ -973,11 +994,12 @@ export class HonorsService {
         comment: commentText.slice(0, 1000),
         createdAt: now,
       });
+      const isNeedsInfo = dto.result === 'NEEDS_INFO';
       await this.notify.send(
         m,
-        await this.notify.admins(m),
+        isNeedsInfo ? await this.notifyFacultyAndAdmins(m, app.facultyUnitId) : await this.notify.admins(m),
         actor.id,
-        'HONOR_FACULTY_REVIEWED',
+        isNeedsInfo ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_FACULTY_REVIEWED',
         `Khoa đã rà soát hồ sơ SV ${app.profile!.mssv} (${app.title!.name}): ${label}`,
         'honor_application',
         applicationId,
@@ -1073,7 +1095,7 @@ export class HonorsService {
       const label = dto.decision === 'APPROVED' ? 'ĐẠT' : dto.decision === 'REJECTED' ? 'CHƯA ĐẠT' : 'BỔ SUNG THÔNG TIN';
       await this.notify.send(
         m,
-        await this.notify.unitManagers(m, app.facultyUnitId),
+        await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
         actor.id,
         dto.decision === 'NEEDS_INFO' ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_DECIDED',
         `Đoàn trường kết luận hồ sơ SV ${app.profile!.mssv} (${app.title!.name}): ${label}`,
@@ -1106,6 +1128,13 @@ export class HonorsService {
   }
 
   // ---------- Helpers ----------
+
+  private async notifyFacultyAndAdmins(m: EntityManager, facultyUnitId: string): Promise<string[]> {
+    return [
+      ...(await this.notify.unitManagers(m, facultyUnitId)),
+      ...(await this.notify.admins(m)),
+    ];
+  }
 
   private assertTitleEditable(title: HonorTitle, now: Date, checkWindow: boolean) {
     if (title.lockedAt) {
