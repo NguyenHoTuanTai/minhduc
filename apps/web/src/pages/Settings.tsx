@@ -9,7 +9,8 @@ const FIELDS: Field[] = [
   { key: 'appeal_days', label: 'Số ngày khiếu nại', hint: 'Tính từ lúc sự kiện kết thúc (1–60).', kind: 'number', min: 1, max: 60 },
   { key: 'default_open_before_min', label: 'Mở điểm danh trước giờ bắt đầu (phút)', hint: 'Giá trị gợi ý khi tạo sự kiện (0–240).', kind: 'number', min: 0, max: 240 },
   { key: 'default_grace_min', label: 'Số phút ân hạn', hint: 'Đến trễ trong ngần này phút vẫn tính đúng giờ (0–120).', kind: 'number', min: 0, max: 120 },
-  { key: 'data_retention_months', label: 'Lưu dữ liệu vị trí (tháng)', hint: 'Thời hạn đề xuất 6 tháng. Hiện mới lưu cấu hình, chưa có tác vụ tự ẩn danh (1–60).', kind: 'number', min: 1, max: 60 },
+  { key: 'data_retention_months', label: 'Lưu dữ liệu vị trí (tháng)', hint: 'Thời hạn đề xuất 6 tháng. Dữ liệu vị trí / IP quá hạn sẽ tự ẩn danh (1–60).', kind: 'number', min: 1, max: 60 },
+  { key: 'honor_evidence_retention_months', label: 'Lưu ảnh minh chứng tuyên dương (tháng)', hint: 'Mặc định 24 tháng (2 năm). Ảnh minh chứng gửi lên sẽ tự động xóa sau thời hạn này (1–60).', kind: 'number', min: 1, max: 60 },
   { key: 'device_mssv_window_days', label: 'Xét thiết bị dùng cho nhiều MSSV trong (ngày)', hint: 'Cửa sổ thời gian của cờ "Thiết bị dùng cho nhiều MSSV" (1–730).', kind: 'number', min: 1, max: 730 },
 ];
 

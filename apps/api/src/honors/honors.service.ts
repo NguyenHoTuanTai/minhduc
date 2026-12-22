@@ -282,7 +282,7 @@ export class HonorsService {
           await this.notify.send(
             m,
             await this.notifyFacultyAndAdmins(m, resolvedFaculty),
-            opts.actor?.id ?? '',
+            '',
             'HONOR_APP_SUBMITTED',
             `Hồ sơ tuyên dương mới: ${resolvedName} (${mssv}) đăng ký ${title.name}`,
             'honor_application',
@@ -522,7 +522,11 @@ export class HonorsService {
         id: l.id,
         criterionId: l.criterionId,
         actorId: l.actorId,
-        actorType: l.actorId ? ('ADMIN' as const) : ('STUDENT' as const),
+        actorType: l.actorId
+          ? ('ADMIN' as const)
+          : l.comment?.startsWith('Tự động xóa')
+            ? ('SYSTEM' as const)
+            : ('STUDENT' as const),
         actorName: l.actorId ? (actorNames.get(l.actorId) ?? null) : null,
         fromStatus: l.fromStatus,
         toStatus: l.toStatus,
@@ -550,6 +554,7 @@ export class HonorsService {
     }
 
     let entryId = existing?.id;
+    const isSupplement = !opts.actor && (existing?.reviewStatus === 'NEEDS_INFO' || app.status === 'NEEDS_INFO');
     await this.ds.transaction(async (m) => {
       if (existing) {
         const patch: Partial<HonorCriterionEntry> = {
@@ -565,15 +570,6 @@ export class HonorsService {
           patch.reviewedAt = null;
         }
         await m.update(HonorCriterionEntry, { id: existing.id }, patch);
-
-        if (!opts.actor && existing.reviewStatus === 'NEEDS_INFO') {
-          const remaining = await m.count(HonorCriterionEntry, {
-            where: { applicationId, reviewStatus: 'NEEDS_INFO' },
-          });
-          if (remaining === 0 && app.status === 'NEEDS_INFO') {
-            await m.update(HonorApplication, { id: applicationId }, { status: 'SUBMITTED', submittedAt: app.submittedAt ?? now });
-          }
-        }
       } else {
         entryId = randomUUID();
         await m.insert(HonorCriterionEntry, {
@@ -591,6 +587,15 @@ export class HonorsService {
         });
       }
 
+      if (isSupplement) {
+        await this.notifySupplementSubmitted(
+          m,
+          app,
+          `Sinh viên ${profile.mssv} đã bổ sung thông tin hồ sơ ${title.name}`,
+          now,
+        );
+      }
+
       await m.insert(HonorReviewLog, {
         id: randomUUID(),
         applicationId,
@@ -601,18 +606,6 @@ export class HonorsService {
         comment: existing ? 'Cập nhật / bổ sung nội dung tiêu chí' : 'Khai báo tiêu chí',
         createdAt: now,
       });
-
-      if (!opts.actor && existing?.reviewStatus === 'NEEDS_INFO') {
-        await this.notify.send(
-          m,
-          await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
-          '',
-          'HONOR_SUPPLEMENT_SUBMITTED',
-          `Sinh viên ${profile.mssv} đã bổ sung thông tin hồ sơ ${title.name}`,
-          'honor_application',
-          applicationId,
-        );
-      }
     });
 
     if (opts.actor) {
@@ -638,10 +631,12 @@ export class HonorsService {
     let entry = await this.ds.getRepository(HonorCriterionEntry).findOne({
       where: { applicationId, criterionId },
     });
+    let createdFallback = false;
     if (!entry) {
       if (!opts.fallbackEntry) {
         throw Err.bad('CRITERION_ENTRY_REQUIRED', 'Cần nhập thông tin đáp ứng tiêu chí trước khi tải ảnh minh chứng.');
       }
+      createdFallback = true;
       await this.upsertCriterionEntry(applicationId, criterionId, opts.fallbackEntry, opts);
       entry = await this.ds.getRepository(HonorCriterionEntry).findOneOrFail({
         where: { applicationId, criterionId },
@@ -680,23 +675,17 @@ export class HonorsService {
         sortOrder: count + 1,
       });
 
-      if (!opts.actor && entry!.reviewStatus === 'NEEDS_INFO') {
-        await m.update(HonorCriterionEntry, { id: entry!.id }, { reviewStatus: 'PENDING' });
-        const stillNeed = await m.count(HonorCriterionEntry, {
-          where: { applicationId, reviewStatus: 'NEEDS_INFO' },
-        });
-        if (stillNeed === 0 && app.status === 'NEEDS_INFO') {
-          await m.update(HonorApplication, { id: applicationId }, { status: 'SUBMITTED', submittedAt: app.submittedAt ?? now });
+      const wasEntryNeedsInfo = entry!.reviewStatus === 'NEEDS_INFO';
+      const isSupplement = !opts.actor && (wasEntryNeedsInfo || (!createdFallback && app.status === 'NEEDS_INFO'));
+      if (isSupplement) {
+        if (wasEntryNeedsInfo) {
+          await m.update(HonorCriterionEntry, { id: entry!.id }, { reviewStatus: 'PENDING' });
         }
-
-        await this.notify.send(
+        await this.notifySupplementSubmitted(
           m,
-          await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
-          '',
-          'HONOR_SUPPLEMENT_SUBMITTED',
+          app,
           `Sinh viên ${profile.mssv} đã tải bổ sung ảnh minh chứng cho ${title.name}`,
-          'honor_application',
-          applicationId,
+          now,
         );
       }
 
@@ -706,7 +695,7 @@ export class HonorsService {
         criterionId,
         actorId: opts.actor?.id ?? null,
         fromStatus: entry!.reviewStatus,
-        toStatus: !opts.actor && entry!.reviewStatus === 'NEEDS_INFO' ? 'PENDING' : entry!.reviewStatus,
+        toStatus: !opts.actor && wasEntryNeedsInfo ? 'PENDING' : entry!.reviewStatus,
         comment: `Tải ảnh minh chứng: ${storedMeta.originalName}`,
         createdAt: now,
       });
@@ -762,23 +751,15 @@ export class HonorsService {
 
       const wasNeedsInfo = ctx.entry.reviewStatus === 'NEEDS_INFO';
       const nextCriterionStatus = !opts.actor && wasNeedsInfo ? 'PENDING' : ctx.entry.reviewStatus;
-      if (!opts.actor && wasNeedsInfo) {
-        await m.update(HonorCriterionEntry, { id: ctx.entry.id }, { reviewStatus: 'PENDING' });
-        const stillNeed = await m.count(HonorCriterionEntry, {
-          where: { applicationId: ctx.app.id, reviewStatus: 'NEEDS_INFO' },
-        });
-        if (stillNeed === 0 && ctx.app.status === 'NEEDS_INFO') {
-          await m.update(HonorApplication, { id: ctx.app.id }, { status: 'SUBMITTED', submittedAt: ctx.app.submittedAt ?? now });
+      if (!opts.actor && (wasNeedsInfo || ctx.app.status === 'NEEDS_INFO')) {
+        if (wasNeedsInfo) {
+          await m.update(HonorCriterionEntry, { id: ctx.entry.id }, { reviewStatus: 'PENDING' });
         }
-
-        await this.notify.send(
+        await this.notifySupplementSubmitted(
           m,
-          await this.notifyFacultyAndAdmins(m, ctx.app.facultyUnitId),
-          '',
-          'HONOR_SUPPLEMENT_SUBMITTED',
+          ctx.app,
           `Sinh viên ${ctx.profile.mssv} đã thay thế ảnh minh chứng bổ sung cho ${ctx.title.name}`,
-          'honor_application',
-          ctx.app.id,
+          now,
         );
       }
 
@@ -943,7 +924,7 @@ export class HonorsService {
       await this.notify.send(
         m,
         recipients,
-        actor.id,
+        dto.status === 'NEEDS_INFO' ? '' : actor.id,
         dto.status === 'NEEDS_INFO' ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_CRITERION_REVIEWED',
         `Tiêu chí "${criterion.name}" của SV ${profile.mssv} được chấm ${statusLabel}`,
         'honor_application',
@@ -998,7 +979,7 @@ export class HonorsService {
       await this.notify.send(
         m,
         isNeedsInfo ? await this.notifyFacultyAndAdmins(m, app.facultyUnitId) : await this.notify.admins(m),
-        actor.id,
+        isNeedsInfo ? '' : actor.id,
         isNeedsInfo ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_FACULTY_REVIEWED',
         `Khoa đã rà soát hồ sơ SV ${app.profile!.mssv} (${app.title!.name}): ${label}`,
         'honor_application',
@@ -1096,7 +1077,7 @@ export class HonorsService {
       await this.notify.send(
         m,
         await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
-        actor.id,
+        '',
         dto.decision === 'NEEDS_INFO' ? 'HONOR_NEED_SUPPLEMENT' : 'HONOR_DECIDED',
         `Đoàn trường kết luận hồ sơ SV ${app.profile!.mssv} (${app.title!.name}): ${label}`,
         'honor_application',
@@ -1134,6 +1115,31 @@ export class HonorsService {
       ...(await this.notify.unitManagers(m, facultyUnitId)),
       ...(await this.notify.admins(m)),
     ];
+  }
+
+  private async notifySupplementSubmitted(
+    m: EntityManager,
+    app: HonorApplication,
+    message: string,
+    now: Date,
+  ): Promise<void> {
+    if (app.status === 'NEEDS_INFO') {
+      const stillNeed = await m.count(HonorCriterionEntry, {
+        where: { applicationId: app.id, reviewStatus: 'NEEDS_INFO' },
+      });
+      if (stillNeed === 0) {
+        await m.update(HonorApplication, { id: app.id }, { status: 'SUBMITTED', submittedAt: app.submittedAt ?? now });
+      }
+    }
+    await this.notify.send(
+      m,
+      await this.notifyFacultyAndAdmins(m, app.facultyUnitId),
+      '',
+      'HONOR_SUPPLEMENT_SUBMITTED',
+      message,
+      'honor_application',
+      app.id,
+    );
   }
 
   private assertTitleEditable(title: HonorTitle, now: Date, checkWindow: boolean) {

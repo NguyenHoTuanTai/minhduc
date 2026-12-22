@@ -321,10 +321,12 @@ describe('Tuyen duong & Cong sinh vien Public - Schema M1 (CN 2.2, 2.3)', () => 
       .send({ honorHighlight: 'Unauthorized' })
       .expect(403);
 
-    // Thong bao chuong cho bo sung, Khoa ra soat va Doan truong chot
+    // Thong bao chuong cho admin (ho so moi, can bo sung, SV bo sung, Khoa ra soat va Doan truong chot Dat)
     const adminNotifs = await as(app, admin).get('/api/admin/notifications').expect(200);
+    expect(adminNotifs.body.items.some((n: any) => n.type === 'HONOR_NEED_SUPPLEMENT' && n.message.includes('Đoàn trường kết luận'))).toBe(true);
     expect(adminNotifs.body.items.some((n: any) => n.type === 'HONOR_SUPPLEMENT_SUBMITTED')).toBe(true);
     expect(adminNotifs.body.items.some((n: any) => n.type === 'HONOR_FACULTY_REVIEWED')).toBe(true);
+    expect(adminNotifs.body.items.some((n: any) => n.type === 'HONOR_DECIDED' && n.message.includes('ĐẠT'))).toBe(true);
     const cnttNotifsAfterDecide = await as(app, cntt).get('/api/admin/notifications').expect(200);
     expect(cnttNotifsAfterDecide.body.items.some((n: any) => n.type === 'HONOR_DECIDED')).toBe(true);
 

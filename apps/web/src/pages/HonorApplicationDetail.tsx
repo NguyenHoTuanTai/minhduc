@@ -384,6 +384,7 @@ export function HonorApplicationDetail() {
             });
             setApp(updated);
             setNotice(`Đã ghi nhận Khoa rà soát: ${FACULTY_REVIEW_LABEL[result]}.`);
+            window.dispatchEvent(new Event('notifications-changed'));
           }}
         />
       )}
@@ -402,6 +403,7 @@ export function HonorApplicationDetail() {
             setApp(updated);
             setHighlightDraft(updated.honorHighlight ?? '');
             setNotice(`Đã kết luận hồ sơ: ${HONOR_APP_STATUS[decision][0]}.`);
+            window.dispatchEvent(new Event('notifications-changed'));
           }}
         />
       )}
@@ -514,6 +516,7 @@ function CriterionBlock({
         { status: reviewStatus, ...(reviewNote.trim() ? { reviewNote: reviewNote.trim() } : {}) },
       );
       onUpdated(updated);
+      window.dispatchEvent(new Event('notifications-changed'));
     } catch (err) {
       setLocalErr(err instanceof ApiError ? err.message : 'Không lưu được kết quả chấm tiêu chí.');
     } finally {
@@ -651,7 +654,7 @@ function CriterionBlock({
               </div>
             </div>
             {entry.evidences.length === 0 ? (
-              <p className="sub" style={{ margin: '4px 0 0' }}>Chưa có ảnh minh chứng.</p>
+              <p className="sub" style={{ margin: '4px 0 0' }}>Chưa có ảnh minh chứng (hoặc đã tự động xóa sau 2 năm lưu trữ).</p>
             ) : (
               <div className="evidence-grid">
                 {entry.evidences.map((f) => (

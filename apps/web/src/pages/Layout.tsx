@@ -34,13 +34,22 @@ export function Layout() {
     api<Reminders>('GET', '/admin/dashboard/reminders').then((r) => setDue(r.pendingReview.length + r.appealsDue.length)).catch(() => {});
   }, [user, pathname]);
 
-  // so thong bao chua doc: lay lai khi doi man hoac khi trang Thong bao danh dau da doc
+  // so thong bao chua doc: lay lai khi doi man, quay lai tab, dinh ky 15s hoac co su kien notifications-changed
   useEffect(() => {
     if (!user || user.mustChangePassword) return;
     const refresh = () => api<{ unread: number }>('GET', '/admin/notifications/unread-count').then((r) => setUnread(r.unread)).catch(() => {});
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
     window.addEventListener('notifications-changed', refresh);
-    return () => window.removeEventListener('notifications-changed', refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(refresh, 15_000);
+    return () => {
+      window.removeEventListener('notifications-changed', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
   }, [user, pathname]);
 
   // ten don vi cho menu tai khoan (API tra 404 neu ngoai pham vi, nhung day la don vi cua chinh minh)

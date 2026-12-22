@@ -558,6 +558,9 @@ function SubmitTab(p: {
                             e.target.value = '';
                           }}
                         />
+                        <span className="sub" style={{ fontSize: 12, marginTop: 4 }}>
+                          Ảnh minh chứng gửi lên sẽ tự động xóa sau 2 năm lưu trữ.
+                        </span>
                       </label>
                       {d.fileError && <div className="error" role="alert">{d.fileError}</div>}
                       {d.files.length > 0 && (
@@ -990,6 +993,9 @@ function CriterionStatusCard({
                 e.target.value = '';
               }}
             />
+            <span className="sub" style={{ fontSize: 12, marginTop: 4 }}>
+              Ảnh minh chứng gửi lên sẽ tự động xóa sau 2 năm lưu trữ.
+            </span>
           </label>
           {extraFiles.length > 0 && (
             <ul className="pub-crit-files" style={{ marginBottom: 10 }}>

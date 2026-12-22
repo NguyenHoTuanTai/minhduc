@@ -20,7 +20,18 @@ export function Notifications() {
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Không tải được thông báo.'));
   }, [onlyUnread, page]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    window.addEventListener('focus', load);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(load, 15_000);
+    return () => {
+      window.removeEventListener('focus', load);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
+  }, [load]);
 
   async function open(n: NotificationItem) {
     if (!n.read) await api('POST', `/admin/notifications/${n.id}/read`).catch(() => {});

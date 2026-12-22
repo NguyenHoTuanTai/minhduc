@@ -44,6 +44,7 @@ export const SETTING_RULES: Record<string, Validator> = {
   default_open_before_min: int('Số phút mở điểm danh trước giờ', 0, 240),
   default_grace_min: int('Số phút ân hạn', 0, 120),
   data_retention_months: int('Số tháng lưu dữ liệu vị trí', 1, 60),
+  honor_evidence_retention_months: int('Số tháng lưu ảnh minh chứng tuyên dương', 1, 60),
   device_mssv_window_days: int('Số ngày xét thiết bị gắn nhiều MSSV', 1, 730),
 };
 
@@ -67,6 +68,15 @@ export class SettingsService {
     if (hit && Date.now() - hit.at < 30_000) return hit.value as T;
     const row = await this.repo.findOne({ where: { key } });
     if (!row) throw Err.notFound('cấu hình');
+    this.cache.set(key, { value: row.valueJson, at: Date.now() });
+    return row.valueJson as T;
+  }
+
+  async getOrDefault<T = unknown>(key: string, fallback: T): Promise<T> {
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < 30_000) return hit.value as T;
+    const row = await this.repo.findOne({ where: { key } });
+    if (!row) return fallback;
     this.cache.set(key, { value: row.valueJson, at: Date.now() });
     return row.valueJson as T;
   }

@@ -558,7 +558,7 @@ export interface HonorReviewLogItem {
   id: string;
   criterionId: string | null;
   actorId: string | null;
-  actorType: 'STUDENT' | 'ADMIN';
+  actorType: 'STUDENT' | 'ADMIN' | 'SYSTEM';
   actorName: string | null;
   fromStatus: string | null;
   toStatus: string;

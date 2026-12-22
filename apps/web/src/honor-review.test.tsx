@@ -343,13 +343,21 @@ describe('Quan tri xet duyet ho so tuyen duong - Schema M1 (CN 2.2 & 2.3)', () =
     await user.click(within(tc1).getByRole('button', { name: 'Lưu đánh giá' }));
     await waitFor(() => expect(screen.getByText('Tiêu chí cứng đạt: 1/1')).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: 'Đoàn trường chốt' }));
-    const dDlg2 = screen.getByRole('dialog', { name: /Đoàn trường xét duyệt/ });
-    await user.click(within(dDlg2).getByRole('button', { name: 'Xác nhận quyết định' }));
-    await waitFor(() => expect(calls).toContainEqual({
-      fn: 'api',
-      args: ['POST', '/admin/honors/applications/app-1/decide', { decision: 'APPROVED', honorHighlight: 'SV5T cấp Trường - Gương thanh niên tiên tiến' }],
-    }));
+    let notifChangedCount = 0;
+    const onNotifChanged = () => { notifChangedCount += 1; };
+    window.addEventListener('notifications-changed', onNotifChanged);
+    try {
+      await user.click(screen.getByRole('button', { name: 'Đoàn trường chốt' }));
+      const dDlg2 = screen.getByRole('dialog', { name: /Đoàn trường xét duyệt/ });
+      await user.click(within(dDlg2).getByRole('button', { name: 'Xác nhận quyết định' }));
+      await waitFor(() => expect(calls).toContainEqual({
+        fn: 'api',
+        args: ['POST', '/admin/honors/applications/app-1/decide', { decision: 'APPROVED', honorHighlight: 'SV5T cấp Trường - Gương thanh niên tiên tiến' }],
+      }));
+      expect(notifChangedCount).toBeGreaterThanOrEqual(1);
+    } finally {
+      window.removeEventListener('notifications-changed', onNotifChanged);
+    }
 
     await user.click(screen.getByRole('button', { name: 'Cấp lại mã truy cập' }));
     const rDlg = screen.getByRole('dialog', { name: 'Cấp lại mã truy cập cho 24211TM0001' });

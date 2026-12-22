@@ -30,6 +30,7 @@ describe('Cau hinh he thong', () => {
       default_open_before_min: 30,
       default_grace_min: 15,
       data_retention_months: 6,
+      honor_evidence_retention_months: 24,
     });
     const re = new RegExp(res.body.mssv_regex);
     expect(re.test('24211TM1152')).toBe(true);
